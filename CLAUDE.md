@@ -1,7 +1,9 @@
 # Leica M8 firmware project
 
-**Project finished 2026-11-08: the owner sold the camera; repo archived on GitHub (read-only). No more
-camera tests are possible. Last camera-tested release v0.9.0; v0.10.0 (red) never flashed.**
+**Project reopened 2026-12-01 (it was closed 2026-11-08, when the owner sold the camera); repo unarchived.
+Don't assume a camera is available for tests until the owner says so. Last camera-tested release v0.9.0;
+v0.10.0 (red) never flashed. Anything below about what "the author's camera" runs is as of 2026-11-08:
+when a camera is back, find out what firmware it runs and repeat the rollback drill before any flash.**
 
 Personal reverse-engineering project on the author's own Leica M8 (running patched 2.014).
 Goal 1: make the service-mode "JPG fine+RAW" (14-bit) setting persist — DONE, patched 2.014 flashed and

@@ -3,6 +3,12 @@
 Versions of this project (not Leica firmware versions). Every build is for Leica M8 firmware **2.014**.
 Hashes are the SHA-256 of the file `m8patch.py` writes; if yours differs, don't flash it.
 
+## Project reopened — 2026-12-01
+
+The repository is no longer archived. Nothing changed in the builds and nothing new has been tested
+on a camera: **v0.9.0 is still the last camera-tested version**, and v0.10.0's red dial colour has
+still not been flashed.
+
 ## End of project — 2026-11-08
 
 The author sold the camera; the project is finished and the repository archived. **v0.9.0 is the
