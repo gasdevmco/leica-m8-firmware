@@ -1386,6 +1386,54 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
     kicks the card-writer task. After the last block, PXA sends cmd `0x02` (`0x90F2C`) to stop the
     Blackfin transfer.
 
+## M16C body controller (M16C lump, 2.014) — read-only research started 2026-12-04
+
+The body controller: metering, lens detection, shutter, top LCD, flash, battery gauge, settings
+EEPROM. Chip M30624FG (M16C/62P, 256 KB flash, 20 KB RAM; a forum post names it, and the image fits:
+code at 0xC0000-0xFFFFF). **Never changed by this project (CLAUDE.md rule); reading only.**
+Tools: `tools/m16c_srec.py` (lump = Motorola S2 records → `work/m16c-2.014.bin`, 53,220 data bytes),
+Ghidra's M16C/60 module with `tools/ghidra/M16CPre.java` (seeds the fixed vectors, the 64 variable
+vectors at INTB = 0xD4000 and every `ENTER` prologue), `M8Seed.java` (addresses in jump tables),
+`M8Listing.java` (text listing, `work/m16c-2.014.lst`). GNU `m32c-elf-objdump -m m16c` is built
+too but misdecodes some instructions (e.g. `PUSH.W #imm`, `JSR.A`); use Ghidra.
+
+- **Version string** at 0xC04BC: "M8 Digital Version 2.205 Dec 04 2009,14:32:28 for ID 00".
+  Reset 0xFC000; start-up 0xD0000 (`LDINTB #0xD4000`). Debug console with German help texts
+  (0xC2109…: top-LCD output, lens number, "PXA-Override-Modus", release, EEPROM read/write, flash
+  fire, meter channels, memory peek/poke) and a status printout 0xC84A0 that names the variables.
+- **Link to the PXA = SI/O3 as SPI slave** (S3TRR 0x360). ISR 0xC89E8 (vector 9) runs a byte state
+  machine (state 0x64A): PXA polls with 0x55; the M16C answers from a queue of 8 outgoing messages
+  (0x10A bytes each at 0x656, callbacks) or returns the reply to the last request; frames carry an
+  XOR checksum ("Checksum is wrong") and go out by DMA0. Chip-select end = INT0 ISR 0xC8C62, which
+  calls **0xC903C(frame, len, reply 0xFAE, &replylen 0x10AE) = the request dispatcher**.
+- **Requests** (switch on byte 0, jump table after 0xC905E, 0x00-0x33; reply = [cmd, status, data…],
+  status 1 = unknown command, 2 = wrong length):
+
+  | Cmd | Handler | Meaning (PXA sender, FINDINGS "Shutter count") |
+  |---|---|---|
+  | 0x01 | inline | software reset of the M16C (PRCR, PM0 bit 3) |
+  | 0x03 | inline | 56-byte version string (`rver`) |
+  | 0x07 / 0x08 | 0xC9862 / 0xC9872 | serial number (0x55E/0x560) / hardware ID (0x54C) (start-up 0x35C68 uses 0x07) |
+  | 0x18 | 0xC987C | event, 1 byte (`revent`) |
+  | 0x22 / 0x23 | 0xC9522 / 0xC95CA | read / write parameter by id (`rgpara`): read ids 1 Av (0x41C), 2 Tv (0x4FE), 3 0x51A, 4 / 5 state bits, 0x0B battery state 0-4 (0xC9504), 0x0C TempMAX6613 (0x4EA), 0x0E 0x566 |
+  | 0x28 / 0x29 | 0xC940C / 0xC9476 | write / read the settings EEPROM (`rwee` 0x3FF0C / `rree`) |
+  | 0x31 / 0x32 | inline | **write / read any M16C address** (32-bit address, LDE/STE) |
+  | 0x33 | 0xC97AA | body debug data, 29-byte reply (below) |
+  | 0x00 0x02 0x04 0x05 0x06 0x10 0x12 0x13 0x30 | various | not yet read (0x06 sets Flags1 bit 6) |
+
+- **Variables** (named by the status printout 0xC84A0): Tv 0x4FE, Sv 0x418, Bv 0x4E0, Av 0x41C,
+  BvVf 0x4E2, EvDiff 0x4FC, OverrideValue 0x4FA, TvManu 0x502, TempLogAmp 0x4E8, TempMAX6613 0x4EA,
+  Flags1-5 0x2307-0x230B, LensCode 0x2312, SerialNumber 0x55E, HardwareID 0x54C.
+- **0x33 reply** (byte offsets): 2-3 0x4E4 (Bv raw), 4-5 Bv, 6-7 0x4E6 (BvVf raw), 8-9 BvVf,
+  10-11 0x4EC (temperature raw), 12 TempLogAmp, 13 0x230E, 14 0xC94C8 (port bit), 15 0xC94E2
+  (state 0-3), **16-17 Tv, 18-19 Av**, 20 Flags4 bit 2, **21 LensCode**, 22 battery state 0-4,
+  **23-26 0x522 (u32: NumExposures)**, 27-28 (0x52A - 0x528) × 256 / 3. The PXA's unpacker 0x3FFE4
+  matches (BV intern = Bv, BV extern = BvVf, then a 31-way switch on byte 13). So the Camera stats
+  "exposure time" is the body's Tv and the aperture its Av estimate. Tv is written by the exposure
+  calculation (0xC54C6, 0xC555A) or copied from TvManu (the dial, 0xC5640), and compared with 0x500,
+  0xA00, -0x500 → **Tv looks like APEX × 256 and is the camera's current shutter time** (not a
+  stored last-shot value); how often it is recomputed outside a half-press is not read yet.
+
 ## Next project: in-camera 14-bit DNG (idea) — full plan in `docs/DNG_PLAN.md`
 
 RAW dump (per m8raw2dng2 docs/PROCESSING.md): 21,049,052 bytes = 54 header u16 + 2,647 rows ×

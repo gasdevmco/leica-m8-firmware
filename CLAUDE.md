@@ -98,6 +98,10 @@ For Goal 2, read `docs/DNG_PLAN.md` — the agreed approach, tag list, constrain
 - `tools/bf_dis.py` — Blackfin disassembly helper (needs `bfin-elf-objdump`: GNU binutils 2.47 built with
   `--target=bfin-elf` into `work/bfin/install/`; rebuild if work/ is wiped):
   `python3 tools/bf_dis.py funcs|dis ADDR [N]|func ADDR|callers ADDR|xref LO [HI]|find REGEX` (FINDINGS "Blackfin code")
+- `tools/m16c_srec.py` — M16C lump (S-records) → flash image at 0xC0000 (read-only research; never patch
+  the M16C): `python3 tools/m16c_srec.py work/split-2.014/M16C.bin work/m16c-2.014.bin`, then Ghidra
+  (`-processor M16C/60:LE:16:default -loader-baseAddr 0xC0000 -preScript M16CPre.java -postScript
+  M8Listing.java OUT.lst`; `M8Seed.java ADDR…` for jump-table targets) (FINDINGS "M16C body controller")
 - `tools/m8_wrapdng.py` — desktop prototype of the in-camera RAW→DNG wrap: `python3 tools/m8_wrapdng.py sampleraws/X.RAW` [--meta]
 - `tools/m8_metacheck.py` — `--meta` camera files: DNG MakerNote / AsShotNeutral vs the JPG, job dump:
   `python3 tools/m8_metacheck.py fromcameraimports/L*.RAW`
