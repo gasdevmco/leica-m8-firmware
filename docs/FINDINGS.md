@@ -1386,6 +1386,55 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
     kicks the card-writer task. After the last block, PXA sends cmd `0x02` (`0x90F2C`) to stop the
     Blackfin transfer.
 
+### Job settings: menu → job → Blackfin stages (static, 2026-12-04)
+
+How the SET-menu image settings reach the Blackfin's stages. P = the active user profile
+(settings [0xD4230] + 0x1C + 0x50 × index, index = [+2] unless 0xFFFF, else [+0]).
+
+- **PXA message senders** (256-byte templates, command in byte 0; all go through 0x93050 on channel
+  0x177580): 0x90204 cmd 0x01, 0x9030C 0x30, 0x90410 0x15, 0x90648 0x18, 0x90770 0x22 (u16 arg),
+  0x907EC 0x26, **0x908D8 0x25** and **0x90B84 0x24** (u16 slot + the 78-byte develop block, 84-byte
+  message; reply 0x3D bytes, "r=%d g=%d b=%d"), **0x90C40 0x21** (9 bytes from the caller: slot,
+  type), 0x90F30 0x02, 0x90FA0 0x27.
+- **The develop block = job + 0x21C, 78 bytes**, built by **0x211E4(settings, job+0x21C)** (called
+  from the capture set-up 0x28AB4 / 0x33AB8 after 0x219F0) and sent by 0x3B430 with cmd 0x25. The
+  Blackfin's 0x24 / 0x25 handlers (0xFEB143E0 / 0xFEB1437A) copy it unchanged to **slot + 4** (slot
+  = 0xFEB1681C(index)); the worker 0xFEB16860 unpacks it into the job configuration at
+  0xFF807664 ("cfg"), and 0xFEB15104(cfg) sets up the stages.
+- **Field map** (block offset; cfg offset; source; meaning):
+
+  | Block | cfg | Source (0x211E4) | Meaning |
+  |---|---|---|---|
+  | 0x00 | +0x8 (mode) | P+0x24, P+0x38, P+0x28; 4 in a special mode (0x3694C gains) | white-balance kind (0 / 2 / 3 / 4) |
+  | 0x02-0x09 | 0xFF807674… | P+0x3C/0x40/0x44/0x48, or 3 values from 0x3694C | white-balance gains (manual) |
+  | 0x0A | +0xC | P+0x28, or 0x21128(settings, P+0x28) | colour temperature (Kelvin item) |
+  | 0x0E / 0x10 / 0x12 | | 0xFFFF / 0 / 1 | constants |
+  | **0x14** | **+0x38** | **P+0x1A** (1→0, 2→2, else 1) | **colour space** (row of GAMMA: 0 Adobe, 1 sRGB, 2 ECI) |
+  | **0x16** | **+0x3C** | **P+0x04** (2 when P+0x2C = 0) | **sharpening** → stage bit 8 when > 0 (review: −1) |
+  | **0x18** | **+0x40** | **P+0x2E** | **JPG resolution** → 0xFF8003E8 (size dispatch: full, ¾, ½, ⅓); 0 for review / DNG |
+  | **0x1A** | **+0x44** | **P+0x08** (2 when P+0x2C = 0) | **saturation** → colour-matrix pair: 0xFEB11944 picks space × 5 + this |
+  | **0x1C** | **+0x48** | **P+0x06** (2 when P+0x2C = 0) | **contrast** → GAMMA curve space × 5 + this (value 5 → index 15) |
+  | 0x1E | +0x50 | | → stage area +0x58C |
+  | 0x20 | (slot+0x24) | | dark-frame (.BIA) slot, 0xFFFF = none |
+  | 0x22 / 0x24 | +0x58 / +0x54 | | |
+  | 0x30 | +0x5C | (P+0x4C & 0xF) == 2 | |
+
+  P+0x2C = compression (FINDINGS "Settings"); when it is 0 the three image settings are sent as 2
+  (the middle step). Menu stores: 0x4E4D4 (ISO +0x20, EV +0x22, WB +0x24/+0x28/+0x38, compression
+  +0x2C, resolution +0x2E), 0x508B0 (+0x04, +0x06, +0x08, +0x10 histogram, +0x1A, +0x1C, +0x4C).
+  Names of +0x04 / +0x08 are from their Blackfin use (matrix pair = saturation; the remaining 5-step
+  item = sharpening), not from menu texts; confirm with a camera JPG's EXIF Sharpness / Saturation.
+- **Stage-enable bits** ([0xFF8003DC], written at the end of 0xFEB15104): starts as bit 0 =
+  white-balance value [0xFF8003F0] ≥ 0; bit 5 if +0x554 ≥ 0; bit 6 (BLEMISH) if +0x578 ≥ 0; bit 1
+  (dark frame / gain) if +0x33C ≥ 0; **bits 3 + 4 (JPG path, matrix + curve) if +0x4 ≠ 0** (JPG, not
+  8-bit DNG); bit 7 (OBJ) if +0x5E8 > 0 (set by the lens path); **bit 8 if +0x3F4 = cfg+0x3C
+  (sharpening) > 0**; **bit 9 if +0x674 = cfg+0x34 > 0, and cfg+0x34 is a constant: 5 for every JPG,
+  0 for review / DNG** (0xFEB169B6). So the bit-9 "detail" stage always runs on JPGs at a fixed
+  strength no menu item changes; Sharpening Off skips the bit-8 stage.
+- **Levers this gives (none tried):** every stage's input is a block field the PXA writes before
+  cmd 0x25, so a PXA-side change to 0x211E4's output (or to the block in the job) could pick any
+  curve / matrix pair / sharpening step, and the bit-9 constant would need a Blackfin change.
+
 ## M16C body controller (M16C lump, 2.014) — read-only research started 2026-12-04
 
 The body controller: metering, lens detection, shutter, top LCD, flash, battery gauge, settings
