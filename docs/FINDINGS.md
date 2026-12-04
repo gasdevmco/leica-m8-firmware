@@ -1406,17 +1406,30 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
   - **Static list (BLEMISH), stage bit 5** (set when 0xFF800930 = stage +0x554 was parsed): applied
     only by the **review / AWB develop** (type −1, cmd 0x25): 0xFEB16860 → A 0xFFA01388 → window
     0xFEB1171E + **0xFFA10702(&0xFF800930)** (walks the points, then the three 3-word types), on the
-    review pass's plane descriptors 0xFF80037C / 0xFF800394. Nothing in the full-size tile loop
-    tests bit 5. **Open:** whether this pass writes into the slot's raw buffer (then later JPG /
-    8-bit DNG — and our RAW when `--meta` runs cmd 0x25 first — would carry the fix) or only into
-    its own working copy.
+    raw frame itself: 0xFFA01388(review out, slot raw = slot+0xAC, dark-frame raw) points
+    descriptor 0xFF80037C (+8) at the **slot's raw buffer in SDRAM** and 0xFF800394 at the .BIA's
+    (0xFEB11F0C); for each entry 0xFFA10702 GETs a window (0xFFA136BE, memory DMA 0xFFA13590:
+    channels 0xFFC00F00 dest / 0xFFC00F40 source) and **PUTs the repaired window back**
+    (0xFFA1370E). So the review / AWB pass (cmd 0x25) **repairs the factory-mapped pixels in the
+    raw frame in place**; everything rendered or streamed from that slot afterwards carries the fix.
+    Nothing in the full-size tile loop tests bit 5.
+  - **Consequence for `.RAW` / our DNGs:** stock firmware saves the RAW before cmd 0x25 runs (why
+    `--meta` needed `meta fetch`), so stock and pre-`--meta` RAWs are uncorrected; **`--meta` builds
+    run cmd 0x25 before the RAW, so their RAW / DNG files carry the factory BLEMISH fixes.**
+    **Evidence (owner's camera, 2026-12-04):** 8 pixels are clear outliers in both pre-`--meta` RAWs
+    (L1031901/02, 1/1000 s, ISO 160; e.g. (row 386, col 872) 538-566 vs neighbours ~100). In the
+    `--meta` RAWs (L1032101/02, 1/125-1/180 s, ISO 320 — longer and twice the gain, so a hot pixel
+    should be brighter) **5 of them read like their neighbours** ((386, 872), (618, 1038),
+    (1071, 764), (1970, 3236), (2329, 1175)) and **3 are still hot** ((2345, 3447), (2582, 3799),
+    (2621, 3803): ~3-4 × neighbours) → the 5 are in the factory map, the 3 are not. The repaired
+    values are not the plain mean of the ±2 neighbours (list repair formula not read).
   - **Dynamic detector, stage bit 6** (+0x578 = 0xFF800954 ≥ 0): full-size JPG / 8-bit DNG tiles:
     0xFEB0F598 → 0xFFA10D54 flags a pixel whose same-colour neighbours all lie outside value ±
     ((c + value) × g >> 8) (thresholds copied from the GAMMA header +0x14C into 0xFF80095C), then
     0xFFA105EC repairs it along the smoother direction (left / right vs up / down gradients). Per
     shot, no list.
-- **The RAW save (type 0) runs neither** (it bypasses every stage, above); see the open point on
-  the review pass. **Where the map is at run time:** the PXA does not keep it — the LUT loader
+- **The RAW save (type 0) runs neither stage itself** (it bypasses every stage, above), but with
+  `--meta` the review pass has already patched the listed pixels into the raw frame (above). **Where the map is at run time:** the PXA does not keep it — the LUT loader
   reads it into the shared file buffer, sends it to the Blackfin (buffer 0x0FC16B80, parsed to
   0xFF800930) and releases the buffer. To use it, PXA code would re-read it with
   **0x8D510(0x14DF54 = calibration archive, "BLEMISH", buf, max, &size)** (takes the archive lock,
