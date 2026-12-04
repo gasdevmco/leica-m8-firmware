@@ -93,6 +93,11 @@ For Goal 2, read `docs/DNG_PLAN.md` — the agreed approach, tag list, constrain
 - `tools/ghidra/` — headless Ghidra scripts (M8Pre seed/options, M8Xrefs refs into ranges, M8Coverage).
   Ghidra 12.1.4 + Temurin JDK 21 unpacked in `work/ghidra/` (re-download if work/ is wiped). Run:
   `JAVA_HOME=work/ghidra/jdk-21.0.12.1+1/Contents/Home work/ghidra/ghidra_12.1.4_PUBLIC/support/analyzeHeadless work/ghidra/proj m8 -import work/split-2.014/PXA.bin -overwrite -loader BinaryLoader -loader-baseAddr 0x20000 -processor ARM:LE:32:v5t -scriptPath tools/ghidra -preScript M8Pre.java -postScript M8Xrefs.java name:lo:hi ...`
+- `tools/bf_split.py` — BF lump (Blackfin boot stream, both cores) → memory blocks:
+  `python3 tools/bf_split.py work/split-2.014/BF.bin work/bf-2.014`
+- `tools/bf_dis.py` — Blackfin disassembly helper (needs `bfin-elf-objdump`: GNU binutils 2.47 built with
+  `--target=bfin-elf` into `work/bfin/install/`; rebuild if work/ is wiped):
+  `python3 tools/bf_dis.py funcs|dis ADDR [N]|func ADDR|callers ADDR|xref LO [HI]|find REGEX` (FINDINGS "Blackfin code")
 - `tools/m8_wrapdng.py` — desktop prototype of the in-camera RAW→DNG wrap: `python3 tools/m8_wrapdng.py sampleraws/X.RAW` [--meta]
 - `tools/m8_metacheck.py` — `--meta` camera files: DNG MakerNote / AsShotNeutral vs the JPG, job dump:
   `python3 tools/m8_metacheck.py fromcameraimports/L*.RAW`

@@ -1247,8 +1247,9 @@ the most likely suspect (unconfirmed). Plan: stay on 2.014.
   2.024 fixes the raw-mode flag handling and an off-by-one in the Ctrl-W check). Not user-visible.
 - **LUTS:** only OBJ (lens table, 2 bytes) and VERSION differ; GAMMA etc. identical.
 - **BF lump** = the Blackfin BF561 image: a boot stream for core A (4-byte global header
-  0xA00000DE, then blocks {u32 address, u32 count, u16 flags, data}; flags 0x0001 zero-fill,
-  0x0010 ignore, 0x8000 last) followed by one for core B (no global header). Core A: L1 code
+  0xA00000DE, then blocks {u32 address, u32 count, u16 flags, data}; flags 0x0001 zero-fill (no
+  data in the stream), 0x0010 ignore (data in the stream, not loaded), 0x8000 last) followed by
+  one for core B (no global header). Parses exactly to the lump end (`tools/bf_split.py`). Core A: L1 code
   0xFFA00000/0xFFA10000, data 0xFF800000, L2 from 0xFEB0E500; core B: L1 code 0xFF600000/0xFF610000,
   data 0xFF400000, L2 from 0xFEB17400. Strings: `V0.13.04` (both), `V2.60R(380)` Jan 16 2008 →
   `V2.60R(383)` May 6 2010.
@@ -1257,6 +1258,56 @@ the most likely suspect (unconfirmed). Plan: stay on 2.014.
   Functions (counted by LINK = 0xE800): 327 → 330; 5 byte-identical, 128 with the same length:
   mostly the same code recompiled and relocated, plus changes not identified. Pinning those down
   needs a Blackfin disassembler (GNU binutils `bfin-elf-objdump`; Capstone and Ghidra have none).
+
+## Blackfin code (BF lump, 2.014) — research started 2026-12-04
+
+Static only (read the disassembly; nothing patched, no camera). Tools: GNU binutils 2.47
+`bfin-elf-objdump` (built into `work/bfin/install/`), `tools/bf_split.py` (blocks),
+`tools/bf_dis.py` (functions, callers, constant xrefs; objdump's `P0=0x…` comments give the full
+value of each .L/.H pair). Addresses below are Blackfin addresses.
+
+- **Layout:** each core has L1 code (A 0xFFA00000/0xFFA10000, B 0xFF600000/0xFF610000), L1 data
+  (A 0xFF800000, B 0xFF400000) and code in the shared L2 (A from 0xFEB0E500, B from 0xFEB17400).
+  327 functions with LINK (A 160, B 167). Both cores carry much of the same code, built twice at
+  different addresses (17.6 KB of the two L2 blocks byte-identical), including a software float
+  library (no FPU): float multiply A 0xFEB101F4 / B 0xFEB193D4 (most-called routine), divide
+  0xFEB10108 / 0xFEB192E8, int→float 0xFEB0FF20 / 0xFEB19100. OBJ's float32 tables go through it.
+- **Core A main loop 0xFEB13F64** polls the shared word 0xFEB14000 and reads requests from
+  0xFF800B44. **0xFEB14100 = the "create file" handler** for the PXA's `BF::CreateFile`
+  (FINDINGS "LUT path"): takes the u32 LUT index at request+4, switch over 0..6 (table
+  0xFF8001D8), writes the destination address back to request+4, clears one bit of 0xFF800C0C,
+  returns 7. **Where each LUT lands:**
+
+  | idx | LUT | Buffer | bit of 0xFF800C0C |
+  |---|---|---|---|
+  | 0 | GAIN | 0xFEB00000 (L2) | 3 |
+  | 1 | GAMMA | 0x0FB16B80 (SDRAM) | 1 |
+  | 2 | WREF | 0x0FB96B80 | 2 |
+  | 3 | BLEMISH | 0x0FC16B80 | 0 |
+  | 4 | OBJ | 0x0FC96B80 | 4 |
+  | 5 | (not sent) | 0x0DCDAA00 | none |
+  | 6 | LEICA | 0xFEB0C800 (L2) | 5 |
+
+- **LUT pointer tables:** start-up code stores the buffers in a per-core table and calls the
+  core's LUT setup (A 0xFEB0FAD8…0xFEB0FC6C → 0xFEB14E38; B 0xFEB18E00…0xFEB18E7A → 0xFEB1CCCC).
+  Core B, 0xFF400360…: +0x360 0xFF400B90, +0x364 0xFF500000, +0x368 0x0C8D4000, +0x36C GAMMA,
+  +0x370 GAIN, +0x374 BLEMISH, +0x378 WREF, +0x37C OBJ, +0x380 0x0FD16B80, +0x384 0x0FD4EF80.
+  Core A: the same at 0xFF8003C0 (GAMMA) … 0xFF8003D0 (OBJ). The setup skips a LUT whose pointer is 0.
+- **OBJ in the Blackfin:** parsed by B 0xFEB1B8A4 / A 0xFEB127CC: the 9 header offsets become
+  pointers (B 0xFF40099C lens map, 0x9A0 / 0x9A4 aperture maps F / G, 0x9A8 / 0x9AC model types,
+  0x9B0 / 0x9B4 tables F / G, 0x9B8 / 0x9BC the two 33-entry tables), the 5 counts are copied to
+  0xFF400988 (32, 11, 48, 48, 27). Confirms the OBJ layout read above. **B 0xFEB1C6B2** (called
+  twice from 0xFEB1B40A) takes one 27-float set, loops over its **4 records (one per Bayer channel)**,
+  rescales the model with float maths (constants 4.0, 1.0; model type 1 has its own branch), then
+  **0xFEB1B9D6** builds a gain map from it (model function called through a pointer; map pointer
+  at 0xFF4009D8, map size from 0xFF4002F0). So the lens correction is applied **in the Bayer
+  domain, per CFA channel**, before demosaicing.
+- **Still open: does the corrected Bayer data reach the RAW file?** The PXA reads the image by DMA
+  from the FPGA (0x08000000, "Pixels" above) for RAW, JPG and 8-bit DNG alike. Per-channel Bayer
+  correction makes it possible that the RAW is corrected too; not proven. Next steps: find the
+  pixel loop that reads the gain map (through a structure, not a direct address: start from
+  0xFEB1CCCC's stores to 0xFF4009D4+), then where its output goes (FPGA / SDRAM buffer the PXA
+  DMAs from). The camera test above (flat wall, Lens Detection Off vs Auto) still settles it directly.
 
 ## Next project: in-camera 14-bit DNG (idea) — full plan in `docs/DNG_PLAN.md`
 
