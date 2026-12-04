@@ -1386,6 +1386,32 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
     kicks the card-writer task. After the last block, PXA sends cmd `0x02` (`0x90F2C`) to stop the
     Blackfin transfer.
 
+### BLEMISH: the defect-pixel map (static, 2026-12-04)
+
+- **Format** (stock `.upd` LUTS/BLEMISH, 250 bytes): u16 0x2345 (magic), u16 0, u32 0xF2 (size
+  after the 8-byte head?), u16 1, u16 2, float32 1647.7, u16 0x33 (= **51 entries**) at +0x10, …,
+  then **(u16 x, u16 y) per defective pixel**, sorted by row: (1980, 15), (69, 26), (1264, 56) …
+  (3132, 2627); x < 3968, y < 2646 (sensor coordinates), trailer `3C0A CA03 CB03`. Fields between
+  +0x12 and the first entry not decoded.
+- **Which map is used:** the LUT loader 0x23BC8 tries WREF and BLEMISH first in the archive at
+  ctx+0x4210 (the per-camera calibration in flash, FINDINGS "Not in the file": CCD calib, TWOCHAN,
+  AWB, WREF, BLEMISH, CCDSNR with their own CRC32), and only if that fails in the `.upd`'s "luts"
+  archive. **So each camera uses its own factory map; the `.upd` list is a fallback.** GAMMA, LEICA,
+  GAIN, OBJ come from "luts" only.
+- **Correction:** Blackfin stage bit 6, 0xFEB0F598 → per entry 0xFFA105EC: compares the gradients
+  of the same-colour neighbours two pixels away (left / right vs up / down) and interpolates the
+  pixel along the smoother direction. One entry = one pixel; designed for isolated pixels (a
+  defective column would need one entry per row, and its vertical neighbours would be defective too).
+- **Not applied to `.RAW` (so not to our DNGs)**: type 0 bypasses every stage (above). JPG and
+  Leica's 8-bit DNG only.
+- **Writing the per-camera map:** calibration items are C++ objects with a method table each
+  (0xEBB48…: 0x20 bytes per item = 2 name pointers, load, 0x9CB90, 0x9CC08, save): item 1
+  0x30FB8 / 0x3112C, WREF 0x31368 / 0x31444, **BLEMISH load 0x31594 (reads the calibration
+  archive 0x14DF54 into 0x3BE0CF0 via 0x8D510) / save 0x31670 (shared file buffer, then 0x23878
+  on the same archive — writes flash)**, next item 0x317D0 / 0x31A28 (CCDSNR?). No direct
+  callers: reached through these tables, so the service path that saves a new map (Production
+  Test dialog, debug console or USB/PTP) is not traced. Our rules forbid calling the save methods.
+
 ### Job settings: menu → job → Blackfin stages (static, 2026-12-04)
 
 How the SET-menu image settings reach the Blackfin's stages. P = the active user profile
