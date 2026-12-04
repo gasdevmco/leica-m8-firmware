@@ -1230,9 +1230,10 @@ a filter: "+ UV/IR" means the owner says one is fitted.
   From the 35 Asph on, G holds the same numbers as F (shifted by one set), i.e. the filter
   correction is only for wide angles, where light hits the filter at a steep angle. The 135
   (and index 29–31) values look odd (strong fall-off for a tele); not checked.
-- **Open:** whether the Blackfin applies OBJ to the RAW data we wrap as DNG or only to the JPG
-  (and Leica's 8-bit DNG). Test: plain evenly lit wall, coded 21/24/28, same exposure at Lens
-  Detection Off and Auto + UV/IR; compare the corner R/G of the two `.RAW` files.
+- **Settled (static, 2026-12-04):** the Blackfin does **not** apply OBJ (or any other ISP step)
+  to `.RAW` files; OBJ runs only on the camera's 8-bit DNG, JPG and review-image paths (see
+  "Blackfin code: JPG / DNG / RAW pipeline" below). A coded-lens wall test on hardware would still
+  serve as independent confirmation.
 
 ## Known 2.024 issue
 
@@ -1302,12 +1303,88 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
   **0xFEB1B9D6** builds a gain map from it (model function called through a pointer; map pointer
   at 0xFF4009D8, map size from 0xFF4002F0). So the lens correction is applied **in the Bayer
   domain, per CFA channel**, before demosaicing.
-- **Still open: does the corrected Bayer data reach the RAW file?** The PXA reads the image by DMA
-  from the FPGA (0x08000000, "Pixels" above) for RAW, JPG and 8-bit DNG alike. Per-channel Bayer
-  correction makes it possible that the RAW is corrected too; not proven. Next steps: find the
-  pixel loop that reads the gain map (through a structure, not a direct address: start from
-  0xFEB1CCCC's stores to 0xFF4009D4+), then where its output goes (FPGA / SDRAM buffer the PXA
-  DMAs from). The camera test above (flat wall, Lens Detection Off vs Auto) still settles it directly.
+- **Command dispatch (`0xFF800B50`, read by `0xFEB13A4A`):** 12-byte entries
+  `{u8 cmd, pad[3], u32 handler, u8 min_len, u8 max_len, pad[2]}` (14 commands):
+  `0x00` `0xFEB141BA`, `0x01` `0xFEB14598`, `0x02` `0xFEB14ADE` (PXA `0x90F2C`, end transfer:
+  disables PPI/DMA and clears transfer flags), `0x15` `0xFEB14100` (`BF::CreateFile`),
+  `0x16` `0xFEB146B6`, `0x17` `0xFEB147D8` (write LUT), `0x18` `0xFEB14930` (close LUT),
+  `0x21` `0xFEB144B2` (PXA `0x90C40`, start image transfer for `{slot, type}` → signals
+  `0xFF800CC4`), `0x22` `0xFEB1453A`, `0x24` `0xFEB143E0` (PXA `0x90B7C`, review kind 1 →
+  `W[P4+8]=2`, signals `0xFF800CCC`), `0x25` `0xFEB1437A` (PXA `0x908D8`, review + AWB kind 0 →
+  `W[P4+8]=1`, signals `0xFF800CCC`), `0x26` `0xFEB1425E`, `0x27` `0xFEB14B5A` (PXA `0x90F9C`,
+  geometry), `0x30` `0xFEB14BA0`.
+  (Note: LUT idx 5 buffer `0x0DCDAA00` is the 320×240 review image written by cmd `0x25` and read
+  by PXA `0x908D8`.)
+
+### JPG / DNG / RAW rendering pipeline (static, 2026-12-04)
+
+- **When JPGs are rendered (capture → save timeline):**
+  1. **Capture:** the 14-bit raw sensor frame is held untouched in one of **10 Blackfin SDRAM slots**
+     (176-byte descriptors at `0xFEB1F43C`, buffers from `0x00000000`, stride `0x01415280` =
+     21,058,176 B; initialized by `0xFEB1682E`). Long-exposure `.BIA` dark frames sit in a second
+     slot (`slot+0x24`). Full-resolution JPGs are **not** rendered at shutter release.
+  2. **Review image + AWB (`PXA 0x3B430` → cmd `0x25`):** before saving a JPG or DNG (and with
+     `--meta`, before a RAW), PXA sends cmd `0x25`. Core A worker `0xFEB16600` (waiting on
+     `0xFF800CCC`) calls `0xFEB16EA8` → `0xFEB16860(slot, -1)` → `A 0xFFA01388` / `B 0xFF601188`,
+     developing the 320×240 review image into `0x0DCDAA00` and computing the per-shot WB neutral
+     (`16384/r`, `16384/16384`, `16384/b`), saved back into the slot and returned to PXA (`job+0xD0`).
+     (Cmd `0x24` runs `0xFEB16860(slot, -2)` → `A 0xFEB137EC` / `B 0xFEB1C8CC`.)
+  3. **On-demand full-res rendering during file save (`PXA 0x3CA58` → cmd `0x21`):** the PXA store
+     routine selects the pending file type (`.BIA` `+0x21A`, DNG `+0x150` type 2, JPG `+0x14C`
+     type 1, RAW `+0x154` type 0) and sends cmd `0x21` (`0x90C40`). Both Blackfin cores wake their
+     transfer workers in parallel (**Core A** `0xFEB16776` → `0xFEB16DFE`; **Core B** `0xFEB18CAC` →
+     `0xFEB1EABA`) and dispatch on `[slot+0x54]` (`type`):
+     - **`type == 0` (RAW / `.BIA`):** branches to `A 0xFEB16D92` / `B 0xFEB1EA4E`, which **bypasses
+       `0xFEB16860` and `0xFEB12332` completely**, marks all rows ready (`0xFEB11E68` / `0xFEB11EA6`
+       / `0xFEB11EDA`), and streams the untouched 14-bit sensor buffer directly to the FPGA/PXA.
+       **Confirmed: neither `OBJ`, `BLEMISH`, `GAIN` nor dark-frame subtraction runs on `.RAW` files.**
+     - **`type == 1` (JPG) and `type == 2` (8-bit DNG):** both cores run `A 0xFEB16860(slot, type)` /
+       `B 0xFEB1E51C(slot, type)`: configure ISP parameters (`A 0xFEB15104` / `B 0xFEB1CF98`;
+       Core A takes the left half of each strip `0..tiles/2`, Core B takes the right half
+       `tiles/2..tiles`, split at `0xFEB15422`), read 88 bytes from `raw_buf + 0x1410F60` (trailing
+       row at byte 21,040,992), and enter the tile-based orchestrator **`A 0xFEB12332`** (via
+       `0xFEB1565E`, output buffer `0x0DD0CC80`) / **`B 0xFEB1D4F2`**.
+- **Blackfin ISP stages (`A 0xFEB12332`, 10-bit enable mask at `[0xFF8003DC]`):**
+  - **8-bit DNG path (bit 3 = 0, `0xFEB123B4–0xFEB12498`):** per 64×64 L1 tile: load raw tile
+    (`0xFEB11F30`), dark-frame/gain correction (bit 1: `0xFEB0F3B0`), **`OBJ` lens shading**
+    (bit 7: `0xFEB0F60A`), **`BLEMISH`** (bit 6: `0xFEB0F598`), write corrected Bayer tile
+    (`0xFEB12082`). PXA's DNG producer (`0x3C6B0` → `0x76A3C`) then does the 14→8-bit companding.
+  - **JPG path (bit 3 = 1, `0xFEB124A6–0xFEB12766`):**
+    0. *Per-frame setup:* `OBJ` gain-map build/cache (bit 7: `0xFEB135D2` + `0xFEB1283E`), frame init
+       (`0xFEB11960`, `0xFEB15964`), transfer start (`0xFEB11E68`). `LUTS_GAMMA` curve index =
+       `color_space * 5 + contrast` (`0xFEB15340–0xFEB15354`, confirming the 3×5 GAMMA table layout).
+    1. *Load raw Bayer tile* (`0xFEB11F30`) into L1 scratchpad.
+    2. *Dark-frame / black / gain* (bit 1: `0xFEB0F29A`).
+    3. *`OBJ` lens shading* (bit 7: `0xFEB0F60A`, per Bayer channel).
+    4. *`BLEMISH` defect correction* (bit 6: `0xFEB0F598` → `0xFFA105EC`).
+    5. *White balance gains* (bit 0: `0xFEB0F030`, clamped to `0x3FFF` = 16,383 — confirms clipping
+       after WB).
+    6. *Demosaic pass 1* (`0xFFA13F4E` → `0xFFA03F24`: `0xFFA112E0`, `0xFFA11610`, `0xFFA1179C`).
+    7. *Sharpening / edge detail* (bit 9, from `P5+0x34`: `0xFEB0F1EA` → `0xFFA13C24`, `0xFFA13EC6`,
+       `0xFEB0FA18`).
+    8. *Spatial / chroma filter* (bit 8, from `P5+0x3C`: `0xFEB0F186`, modes 1–4, e.g. `0xFEB0F93E`
+       `[1, 2, 1]` kernel).
+    9. *Demosaic completion* (`0xFFA13F8A` → `0xFFA1116C`, linear 14-bit R, G, B clamped to 16,383).
+    10. *Color matrix + `LUTS_GAMMA` tone curve + optional downscale* (bit 4: `0xFFA13F12` →
+        `0xFFA13474`, dispatching on JPG size `[0xFF8003E8]`: 0 = full-res `0xFFA132A2`, 1 = 3/4
+        `0xFFA120EA`, 2 = 1/2 `0xFFA11DA0`, 3 = 1/3 `0xFFA134DA`). Full-res `0xFFA132A2` shifts
+        14-bit R, G, B `>>> 3` (to `0..2047`), picks between **two 3×3 `s16` color matrices** from
+        `LUTS_GAMMA` (`0xFF800804`, parsed by `0xFEB119B2`) depending on `B <= G` (`0xFFA1336E`) vs
+        `B > G` (`0xFFA13418`), multiplies in Q3.13 (`>>> 13`), clamps `[0, 2047]`, and indexes the
+        2048-byte GAMMA curve to emit 8-bit `RGB888`.
+    11. *RGB888 → packed YCbCr 4:2:2 (`Y0 Y1 Cb Cr`)* (`0xFFA01014`, in-place, BT.601 fixed-point
+        coefficients: `0x1323/16384 = 0.299`, `0x2591/16384 = 0.587`, `0x074C/16384 = 0.114`, etc.).
+    12. *Tile write-out & strip release:* `0xFEB1213C` writes the tile into `0x0DD0CC80`; at the end
+        of each strip band, `0xFEB11EA6` releases the rows to stream through the FPGA (`0x08000000`).
+- **PXA JPEG compression (the final stage):**
+  - PXA `0x3CF24` writes the EXIF + MakerNote + JPEG header (`0x7370C`) into the 8 MB output ring
+    buffer and copies a 512-byte table (`0x027705E0`) into PXA270 internal SRAM (`0x5D000200`).
+  - As each 16-row strip of packed `Y0 Y1 Cb Cr` arrives via DMA ch.1 (`0x026F44E0`), the PXA JPG
+    producer (`0x3C7FC`) calls **`0x74724` → `0x74064`**, which unpacks `Y0 Y1 Cb Cr` into 8×8 blocks
+    in internal SRAM (`0x5D000000`, `0x5D000080`, `0x5D000100`, `0x5D000180`), runs DCT +
+    quantization + Huffman coding, commits the JPEG bitstream into the ring buffer (`0x3C500`), and
+    kicks the card-writer task. After the last block, PXA sends cmd `0x02` (`0x90F2C`) to stop the
+    Blackfin transfer.
 
 ## Next project: in-camera 14-bit DNG (idea) — full plan in `docs/DNG_PLAN.md`
 
