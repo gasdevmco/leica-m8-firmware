@@ -1436,8 +1436,14 @@ How the SET-menu image settings reach the Blackfin's stages. P = the active user
   0xFFA13C24 ×2 = 3×3 binomial blur ([1 2 1]/4 horizontally, then vertically, 64×64 u16 tile);
   0xFFA13EC6 = per-pixel |A − B| (a detail / difference map d); **0xFEB0FA18 = edge-adaptive blend**:
   per pixel, if d < K: out = ((K − d)·X + d·Y) >> S, else out = Y (K = +0x678, S = +0x67C) — smooth
-  where the local difference is small, untouched at edges; then 0xFFA10F6C and 0xFFA00F3C
-  (+0x680…+0x68C, not read). **K and S are per shot**: computed during the review/AWB develop by
+  where the local difference is small, untouched at edges; then a second, coarser pass:
+  **0xFFA10F6C** low-passes plane 0x374 into plane 0x364 (5 taps two pixels apart, weights
+  1-2-2-2-1 / 8, horizontally then vertically, via the scratch buffer at half resolution) and
+  **0xFFA00F3C** blends on every other pixel in a checkerboard (start alternates per row): if
+  d < T: out(0x374) = ((T − d)·coarse(0x364) + d·orig(0x374)) >> S2, else unchanged (T = +0x680,
+  S2 = +0x684; +0x688 / +0x68C are tile geometry from 0xFEB15104). The coarse plane gets the weight
+  T − d, so flat areas move towards it and edges keep their value — **confirmed direction**: a
+  two-scale, edge-preserving noise reduction. **K, S, T and S2 are per shot**: computed during the review/AWB develop by
   0xFEB10808 from `(1 << [0xFF800968]) × [0xFF800A6C]` × the per-channel WB gains
   (0xFF800706/708/70C) / 16384.0, bit length of each (stored 0xFF800A54-0xFF800A60, copied by
   0xFEB16600 to slot+0x9C…0xA8 and by 0xFEB16860 back to +0x678…). [0xFF800968] looks like the
@@ -1445,8 +1451,6 @@ How the SET-menu image settings reach the Blackfin's stages. P = the active user
   follow the expected noise level. The mode 5 (cfg+0x34) only picks the tile margins (0xFEB15460
   …0xFEB155B0, cases 0-5 combined with sharpening on/off); mode 0 = stage off (Leica's review and
   8-bit DNG paths). **So lowering / disabling it gives noisier, more detailed JPGs, not softer ones.**
-  The direction (which input is the blurred plane) is inferred from the ISO-scaled threshold, not
-  traced through the plane descriptors.
 - **Levers this gives (none tried):** every stage's input is a block field the PXA writes before
   cmd 0x25, so a PXA-side change to 0x211E4's output (or to the block in the job) could pick any
   curve / matrix pair / sharpening step, and the bit-9 constant would need a Blackfin change.
