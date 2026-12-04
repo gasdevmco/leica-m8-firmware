@@ -1412,6 +1412,21 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
   callers: reached through these tables, so the service path that saves a new map (Production
   Test dialog, debug console or USB/PTP) is not traced. Our rules forbid calling the save methods.
 
+- **DNG alternative, desktop-tested 2026-12-04 [tested in Lightroom Classic]:** OpcodeList1
+  (tag 51008, UNDEFINED, big-endian) with one **FixBadPixelsList** opcode (id 5, DNG 1.3.0.0,
+  flags 1 = optional; params BayerPhase 0 (RGGB at 0,0), point count, rect count, points (row, col),
+  rects (top, left, bottom, right), sensor coordinates of the full 3976-wide image) in our
+  `m8_wrapdng.py --meta` DNG of L1032101, DNGVersion / DNGBackwardVersion raised to 1.3.0.0.
+  Fake defects (a hot and a dead pixel, a dead full-height column, a bright 1600-row partial
+  column) were **repaired by Lightroom Classic** (owner's check); the same file without the opcode
+  shows them. 80 bytes for 2 points + 2 rects. Generator: `work/dngtest/make_badpixel_test.py`.
+  - **LibRaw (rawpy 0.27, LibRaw 0.22.1) ignores the opcode** (opens, no repair).
+  - **Apple's RAW engine (sips / Preview / Photos) refuses to open any of our DNGs that carry an
+    opcode** (FixBadPixelsList points or rects, optional or required, in list 1 or 3, and
+    FixBadPixelsConstant); an empty list opens. So a camera build with this opcode trades
+    Preview / Photos support for Lightroom's repair → it would have to be an add-on.
+  - Line defects work as one rect each, which Leica's BLEMISH (single pixels) cannot do well.
+
 ### Job settings: menu → job → Blackfin stages (static, 2026-12-04)
 
 How the SET-menu image settings reach the Blackfin's stages. P = the active user profile
