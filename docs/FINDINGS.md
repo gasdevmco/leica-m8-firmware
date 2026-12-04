@@ -1347,7 +1347,7 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
 - **Blackfin ISP stages (`A 0xFEB12332`, 10-bit enable mask at `[0xFF8003DC]`):**
   - **8-bit DNG path (bit 3 = 0, `0xFEB123B4–0xFEB12498`):** per 64×64 L1 tile: load raw tile
     (`0xFEB11F30`), dark-frame/gain correction (bit 1: `0xFEB0F3B0`), **`OBJ` lens shading**
-    (bit 7: `0xFEB0F60A`), **`BLEMISH`** (bit 6: `0xFEB0F598`), write corrected Bayer tile
+    (bit 7: `0xFEB0F60A`), **dynamic hot-pixel fix** (bit 6: `0xFEB0F598`; not the BLEMISH list, see "BLEMISH" below), write corrected Bayer tile
     (`0xFEB12082`). PXA's DNG producer (`0x3C6B0` → `0x76A3C`) then does the 14→8-bit companding.
   - **JPG path (bit 3 = 1, `0xFEB124A6–0xFEB12766`):**
     0. *Per-frame setup:* `OBJ` gain-map build/cache (bit 7: `0xFEB135D2` + `0xFEB1283E`), frame init
@@ -1356,7 +1356,7 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
     1. *Load raw Bayer tile* (`0xFEB11F30`) into L1 scratchpad.
     2. *Dark-frame / black / gain* (bit 1: `0xFEB0F29A`).
     3. *`OBJ` lens shading* (bit 7: `0xFEB0F60A`, per Bayer channel).
-    4. *`BLEMISH` defect correction* (bit 6: `0xFEB0F598` → `0xFFA105EC`).
+    4. *Dynamic hot / dead pixel fix* (bit 6: `0xFEB0F598` → detector `0xFFA10D54` → repair `0xFFA105EC`; thresholds from the GAMMA header, not the BLEMISH list — see "BLEMISH" below).
     5. *White balance gains* (bit 0: `0xFEB0F030`, clamped to `0x3FFF` = 16,383 — confirms clipping
        after WB).
     6. *Demosaic pass 1* (`0xFFA13F4E` → `0xFFA03F24`: `0xFFA112E0`, `0xFFA11610`, `0xFFA1179C`).
@@ -1388,22 +1388,39 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
 
 ### BLEMISH: the defect-pixel map (static, 2026-12-04)
 
-- **Format** (stock `.upd` LUTS/BLEMISH, 250 bytes): u16 0x2345 (magic), u16 0, u32 0xF2 (size
-  after the 8-byte head?), u16 1, u16 2, float32 1647.7, u16 0x33 (= **51 entries**) at +0x10, …,
-  then **(u16 x, u16 y) per defective pixel**, sorted by row: (1980, 15), (69, 26), (1264, 56) …
-  (3132, 2627); x < 3968, y < 2646 (sensor coordinates), trailer `3C0A CA03 CB03`. Fields between
-  +0x12 and the first entry not decoded.
+- **Format** (stock `.upd` LUTS/BLEMISH, 250 bytes; parsed by Blackfin A 0xFEB1172A into the
+  structure 0xFF800930): +0x10 u16 **count of single-pixel entries** (51), +0x12 / +0x14 / +0x16 u16
+  **counts of three 3-word entry types** (0 / 0 / 1 in the stock file), +0x18 u16, +0x1C u16 2646
+  (rows), +0x1E u16 3968 (columns), entries from **+0x28**: first the points as **(u16 x, u16 y)**,
+  sorted by row: (1980, 15), (69, 26) … (3132, 2627); then the 3-word entries — the stock file's one
+  is `(2620, 970, 971)`, so probably line segments (column + row range, or the reverse; meaning
+  of each type not traced). Head: u16 0x2345 magic, u32 0xF2, u16 1, u16 2, float32 1647.7 (not
+  decoded).
 - **Which map is used:** the LUT loader 0x23BC8 tries WREF and BLEMISH first in the archive at
   ctx+0x4210 (the per-camera calibration in flash, FINDINGS "Not in the file": CCD calib, TWOCHAN,
   AWB, WREF, BLEMISH, CCDSNR with their own CRC32), and only if that fails in the `.upd`'s "luts"
   archive. **So each camera uses its own factory map; the `.upd` list is a fallback.** GAMMA, LEICA,
   GAIN, OBJ come from "luts" only.
-- **Correction:** Blackfin stage bit 6, 0xFEB0F598 → per entry 0xFFA105EC: compares the gradients
-  of the same-colour neighbours two pixels away (left / right vs up / down) and interpolates the
-  pixel along the smoother direction. One entry = one pixel; designed for isolated pixels (a
-  defective column would need one entry per row, and its vertical neighbours would be defective too).
-- **Not applied to `.RAW` (so not to our DNGs)**: type 0 bypasses every stage (above). JPG and
-  Leica's 8-bit DNG only.
+- **Two different defect fixes in the Blackfin** (corrected 2026-12-04; earlier text called bit 6
+  "BLEMISH"):
+  - **Static list (BLEMISH), stage bit 5** (set when 0xFF800930 = stage +0x554 was parsed): applied
+    only by the **review / AWB develop** (type −1, cmd 0x25): 0xFEB16860 → A 0xFFA01388 → window
+    0xFEB1171E + **0xFFA10702(&0xFF800930)** (walks the points, then the three 3-word types), on the
+    review pass's plane descriptors 0xFF80037C / 0xFF800394. Nothing in the full-size tile loop
+    tests bit 5. **Open:** whether this pass writes into the slot's raw buffer (then later JPG /
+    8-bit DNG — and our RAW when `--meta` runs cmd 0x25 first — would carry the fix) or only into
+    its own working copy.
+  - **Dynamic detector, stage bit 6** (+0x578 = 0xFF800954 ≥ 0): full-size JPG / 8-bit DNG tiles:
+    0xFEB0F598 → 0xFFA10D54 flags a pixel whose same-colour neighbours all lie outside value ±
+    ((c + value) × g >> 8) (thresholds copied from the GAMMA header +0x14C into 0xFF80095C), then
+    0xFFA105EC repairs it along the smoother direction (left / right vs up / down gradients). Per
+    shot, no list.
+- **The RAW save (type 0) runs neither** (it bypasses every stage, above); see the open point on
+  the review pass. **Where the map is at run time:** the PXA does not keep it — the LUT loader
+  reads it into the shared file buffer, sends it to the Blackfin (buffer 0x0FC16B80, parsed to
+  0xFF800930) and releases the buffer. To use it, PXA code would re-read it with
+  **0x8D510(0x14DF54 = calibration archive, "BLEMISH", buf, max, &size)** (takes the archive lock,
+  directory lookup 0x8D020, reads through the archive's vtable +8; a read only).
 - **Writing the per-camera map:** calibration items are C++ objects with a method table each
   (0xEBB48…: 0x20 bytes per item = 2 name pointers, load, 0x9CB90, 0x9CC08, save): item 1
   0x30FB8 / 0x3112C, WREF 0x31368 / 0x31444, **BLEMISH load 0x31594 (reads the calibration
@@ -1466,7 +1483,7 @@ How the SET-menu image settings reach the Blackfin's stages. P = the active user
   Names of +0x04 / +0x08 are from their Blackfin use (matrix pair = saturation; the remaining 5-step
   item = sharpening), not from menu texts; confirm with a camera JPG's EXIF Sharpness / Saturation.
 - **Stage-enable bits** ([0xFF8003DC], written at the end of 0xFEB15104): starts as bit 0 =
-  white-balance value [0xFF8003F0] ≥ 0; bit 5 if +0x554 ≥ 0; bit 6 (BLEMISH) if +0x578 ≥ 0; bit 1
+  white-balance value [0xFF8003F0] ≥ 0; bit 5 (BLEMISH list parsed, +0x554 = 0xFF800930) if +0x554 ≥ 0; bit 6 (dynamic hot-pixel fix) if +0x578 ≥ 0; bit 1
   (dark frame / gain) if +0x33C ≥ 0; **bits 3 + 4 (JPG path, matrix + curve) if +0x4 ≠ 0** (JPG, not
   8-bit DNG); bit 7 (OBJ) if +0x5E8 > 0 (set by the lens path); **bit 8 if +0x3F4 = cfg+0x3C
   (sharpening) > 0**; **bit 9 if +0x674 = cfg+0x34 > 0, and cfg+0x34 is a constant: 5 for every JPG,
