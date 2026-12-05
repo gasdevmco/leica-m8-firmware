@@ -909,7 +909,8 @@ ALL_BUILDS = ([(o, sc, dl, False) for o in ('raw-menu', 'dng') for sc in (None, 
 # Offered since 2026-11-06 (owner's decision): one base (raw-menu + dng + --meta), add-ons --info, --dial-ev.
 # --profiles is out until the picker is reworked (work in progress); raw-menu and dng without --meta too.
 # v0.9.0 (2026-11-06): --dial-ev is the EV + ISO version (pieces ev iso*; first click only opens the page).
-# v0.10.0 (2026-11-07): the same, Leica-red highlight (owner's choice; colour change not flashed, WAIVED_PIECES).
+# v0.10.0 (2026-11-07): the same, Leica-red highlight (owner's choice; shipped under a waiver, flashed
+# and camera-tested 2026-12-05 as 4cefacf1 = dng --meta --info --dial-ev --red).
 BUILDS = [('dng', sc, dl, True) for sc in (None, 'info') for dl in (False, 'red')]
 # piece -> (pieces, flashed build it was camera-tested in, date)
 TESTED_PIECES = {
@@ -922,13 +923,12 @@ TESTED_PIECES = {
     'dial iso': (DIAL_ISO_PIECES, '796ecbc676cd184899126de2b8eb4ceb5eb0b32d4d4cb57ddcf9480f4499ab44', '2026-11-06'),
     'meta': (['tiff', 'meta', 'meta code', 'meta hook', 'meta fetch'],
              '4359b04b41dd81761730e79fde3b46a09044e908c55cdc56cd8d8add3288e905', '2026-11-05'),
+    'dial red': (DIAL_RED_PIECES, '4cefacf137a8013c69d0400a1393d3667f369fdfa4e601ecb38dd3a55286376b', '2026-12-05'),
 }
 # Pieces shipped without their own camera test by the owner's explicit decision: piece -> (pieces, the
-# camera-tested piece it changes, the only addresses allowed to differ from it, reason).
-WAIVED_PIECES = {
-    'dial red': (DIAL_RED_PIECES, 'dial iso', RED_WORDS,
-                 "highlight colour amber -> Leica red only (owner's decision 2026-11-07, no separate camera test)"),
-}
+# camera-tested piece it changes, the only addresses allowed to differ from it, reason). Empty since
+# 2026-12-05: 'dial red' (waived 2026-11-07, RED_WORDS vs 'dial iso') is camera-tested now (TESTED_PIECES).
+WAIVED_PIECES = {}
 OLD_NUMBERS = {4: ('dng', None, False), 8: ('dng', 'info', False), 10: ('raw-menu', 'info', False),
                13: ('dng', 'profiles', False), 14: ('raw-menu', 'profiles', False),
                15: ('dng', 'profiles', True), 16: ('raw-menu', 'profiles', True),
@@ -1043,11 +1043,12 @@ KNOWN_OUTPUTS = {  # stage builds whose emulator run passed (see FINDINGS)
     'c40539668a39a3dffaaf3d57a5f85d6e17630c4f25bdadae1b2f6e80e2d1762d':
         'dng --meta --dial-ev --iso (v0.9.0); m8_evtest, m8_combotest; not flashed; every piece camera-tested',
     '89fbcc00674f69524b9460fa0e47659c4ff5f422767d3f9d1f4dff3436368f21':
-        'dng --meta --dial-ev --red (v0.10.0); m8_evtest, m8_combotest; not flashed; pieces camera-tested, '
-        'red colour waived (owner 2026-11-07)',
+        'dng --meta --dial-ev --red (v0.10.0); m8_evtest, m8_combotest; not flashed; every piece camera-tested '
+        '(red colour in 4cefacf1, 2026-12-05)',
     '4cefacf137a8013c69d0400a1393d3667f369fdfa4e601ecb38dd3a55286376b':
-        'dng --meta --info --dial-ev --red (v0.10.0); m8_evtest, m8_combotest; not flashed; == 796ecbc6 except '
-        'the 4 colour words (owner\'s decision 2026-11-07: no separate camera test)',
+        'dng --meta --info --dial-ev --red (v0.10.0); m8_evtest, m8_combotest; == 796ecbc6 except the 4 colour '
+        'words (shipped under the owner\'s waiver 2026-11-07); flashed and camera-tested 2026-12-05 (owner report: '
+        'flash succeeded, everything looks good)',
     '823ef5c8f64311bacec4c27edd3e011f6afb065b564edb41f5ce5926ef24cb25':
         'stage 20, Option 1 + dial EV; m8_evtest 164/0, m8_combotest, m8_savetest 39/0; not flashed; every piece camera-tested (v0.6.0)',
 }

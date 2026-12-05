@@ -36,16 +36,14 @@ import m8_dngpatch
 # Status texts: the exact file was flashed and used on a camera, or only its pieces were.
 EXACT = 'this exact build tested on a camera ({})'
 PIECES = 'each piece tested on a camera; this combination tested in the emulator'
-RED = ('each piece tested on a camera, the dial pages in amber; their Leica-red colour (4 words) is not flashed '
-       'yet (owner\'s decision 2026-11-07); this combination tested in the emulator')
 # (firmware, INFO add-on, dial) -> (SHA-256 of the result, status). Only these exact results are
 # written. Pieces: RAW patch + DNG writer with white balance and MakerNote (m8_dngpatch `dng --meta`),
 # INFO Camera stats, dial EV + ISO (since v0.9.0; Leica red since v0.10.0) -- see README "Builds".
 TESTED = {
     ('2.014', None, False): ('9b9a489a0decff5bc1a52ba8ff2b4574a608ae7a8fa1bc41fc6bfa9a49c02c04', PIECES),
     ('2.014', 'info', False): ('624448c6190de500028e4c583993cf9047c791504e5f9bc4c45a31b79af42af8', PIECES),
-    ('2.014', None, 'red'): ('89fbcc00674f69524b9460fa0e47659c4ff5f422767d3f9d1f4dff3436368f21', RED),
-    ('2.014', 'info', 'red'): ('4cefacf137a8013c69d0400a1393d3667f369fdfa4e601ecb38dd3a55286376b', RED),
+    ('2.014', None, 'red'): ('89fbcc00674f69524b9460fa0e47659c4ff5f422767d3f9d1f4dff3436368f21', PIECES),
+    ('2.014', 'info', 'red'): ('4cefacf137a8013c69d0400a1393d3667f369fdfa4e601ecb38dd3a55286376b', EXACT.format('2026-12-05')),
 }
 # Built, waiting for a camera test of a new piece: refused until then.
 PENDING = {}

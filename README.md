@@ -202,15 +202,14 @@ Builds marked *exact* were also flashed as that exact file.
 |---|---|---|
 | the build | `9b9a489a0decff5bc1a52ba8ff2b4574a608ae7a8fa1bc41fc6bfa9a49c02c04` | pieces |
 | + `--info` | `624448c6190de500028e4c583993cf9047c791504e5f9bc4c45a31b79af42af8` | pieces |
-| + `--dial-ev` | `89fbcc00674f69524b9460fa0e47659c4ff5f422767d3f9d1f4dff3436368f21` | pieces, red not flashed |
-| + `--info --dial-ev` | `4cefacf137a8013c69d0400a1393d3667f369fdfa4e601ecb38dd3a55286376b` | pieces, red not flashed |
+| + `--dial-ev` | `89fbcc00674f69524b9460fa0e47659c4ff5f422767d3f9d1f4dff3436368f21` | pieces |
+| + `--info --dial-ev` | `4cefacf137a8013c69d0400a1393d3667f369fdfa4e601ecb38dd3a55286376b` | exact (2026-12-05) |
 
 *Pieces*: each piece was flashed and tested on a camera inside an earlier build: the DNG writer
 with white balance in `4359b04b…` (2026-11-05/06), Camera stats in `32e6854e…` (2026-10-23), the
-dial (EV + ISO) in `796ecbc6…` (2026-11-06), see [CHANGELOG](CHANGELOG.md). *Red not flashed*: since
-v0.10.0 the dial pages use Leica red instead of amber; that colour change (four words, nothing else)
-hasn't been flashed on its own yet. The amber version (`796ecbc6…`) is the last one
-flashed on the author's camera. If you flash one of these builds, please report how it went
+dial (EV + ISO) in `796ecbc6…` (2026-11-06) and its Leica-red colour in `4cefacf1…` (2026-12-05),
+see [CHANGELOG](CHANGELOG.md). `4cefacf1…` (`--info --dial-ev`) is the build on the author's camera.
+If you flash one of these builds, please report how it went
 (add-ons, SHA-256) in an issue.
 
 Earlier versions offered more combinations (Option 1 without the DNG writer, the DNG writer without
@@ -289,9 +288,8 @@ camera to Leica for service, reflash stock.
 - **`--dial-ev`:** the values show on the rear screen only, not in the viewfinder (Leica's own,
   unfinished version of this feature would have used the viewfinder display, but the body controller
   never enables it). The page always opens on exposure compensation.
-- **None of the four v0.10.0 builds has been flashed as that exact file.** All are made of
-  camera-tested pieces; the `--dial-ev` builds differ from the flashed `796ecbc6…` (v0.9.0) only in
-  the dial pages' colour (see [Builds](#builds)).
+- **Of the four v0.10.0 builds only `--info --dial-ev` (`4cefacf1…`) has been flashed as that exact
+  file** (2026-12-05). The other three are made of the same camera-tested pieces (see [Builds](#builds)).
 
 ## Work in progress: picture profiles
 

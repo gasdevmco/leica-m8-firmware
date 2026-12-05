@@ -3,6 +3,13 @@
 Versions of this project (not Leica firmware versions). Every build is for Leica M8 firmware **2.014**.
 Hashes are the SHA-256 of the file `m8patch.py` writes; if yours differs, don't flash it.
 
+## Camera back — 2026-12-05
+
+The author has the camera again. **v0.10.0 `--info --dial-ev` (`4cefacf1…`) was flashed and works**
+("everything looks good"), so the Leica-red dial colour is now camera-tested and every v0.10.0 build
+is made of camera-tested pieces. No build changed; only the status column of v0.10.0 below is out
+of date (`--info --dial-ev`: exact; `--dial-ev`: pieces).
+
 ## Project reopened — 2026-12-01
 
 The repository is no longer archived. Nothing changed in the builds and nothing new has been tested

@@ -1166,7 +1166,7 @@ owner's dial test (shutter dial A and M, half-press held, dial turned): nothing 
   (A mode), as the SET menu does, so 0x2715 alone applies it (the menu's extra 0x28A8 is not needed).
   Still to report: EXIF ISO of shots at a dial-set ISO / AUTO.
 
-### `--dial-ev --red`: Leica-red highlight (v0.10.0, 2026-11-07, not flashed: owner's waiver)
+### `--dial-ev --red`: Leica-red highlight (v0.10.0, 2026-11-07; camera-tested 2026-12-05)
 
 - Owner chose Leica red over amber from a mockup. `tools/asm/m8_infoeviso_red.s` sets `RED`:
   highlight 0xE022 (Leica logo red (226, 6, 18) → RGB565 (224, 4, 16)) instead of amber 0xFD20, and
@@ -1177,6 +1177,11 @@ owner's dial test (shutter dial A and M, half-press held, dial turned): nothing 
   it"); recorded in `m8_dngpatch.WAIVED_PIECES`, checked by m8_combotest (only those 4 words differ
   from the camera-tested `dial iso`). Builds `89fbcc00…` (`--dial-ev`), `4cefacf1…` (`--info --dial-ev`).
 - m8_evtest 260/0 (all ISO checks for both colours; selected cell pixel (224, 4, 16)), combotest 51/0.
+- **Flashed and camera-tested 2026-12-05** (camera back after the sale) as `4cefacf1…`
+  (`dng --meta --info --dial-ev --red`), owner report: flash succeeded, everything looks good. The
+  waiver is closed: `dial red` moved to `TESTED_PIECES` (reference `4cefacf1`), `WAIVED_PIECES` is
+  empty, combotest 51/0 (every offered build's pieces byte-identical to a flashed build again).
+  Rollback: v0.9.0 `796ecbc6…`, then stock.
 
 ### Combining add-ons (v0.6.0, 2026-11-02)
 

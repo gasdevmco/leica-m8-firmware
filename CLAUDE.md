@@ -1,9 +1,8 @@
 # Leica M8 firmware project
 
-**Project reopened 2026-12-01 (it was closed 2026-11-08, when the owner sold the camera); repo unarchived.
-Don't assume a camera is available for tests until the owner says so. Last camera-tested release v0.9.0;
-v0.10.0 (red) never flashed. Anything below about what "the author's camera" runs is as of 2026-11-08:
-when a camera is back, find out what firmware it runs and repeat the rollback drill before any flash.**
+**Project reopened 2026-12-01 (closed 2026-11-08 when the owner sold the camera); camera back 2026-12-05:
+v0.10.0 `--info --dial-ev` (`4cefacf1…`) flashed and camera-tested that day. Last camera-tested release
+v0.10.0.**
 
 Personal reverse-engineering project on the author's own Leica M8 (running patched 2.014).
 Goal 1: make the service-mode "JPG fine+RAW" (14-bit) setting persist — DONE, patched 2.014 flashed and
@@ -32,11 +31,11 @@ they stay buildable for history (`ALL_BUILDS`, 18 earlier combinations). **RAW-o
 (`dng --play`, `352964b7…`) = work in progress**: flashed 2026-11-06, PLAY drew lines / a purple image,
 rolled back (owner: our original approach works; FINDINGS "`dng --play` test build"). **Owner's decision 2026-11-02:
 a build may ship when every piece is camera-tested**, pieces byte-identical to those builds and regions disjoint (`tools/m8_combotest.py`).
-A new or changed piece needs its own camera test. **Author's camera: `m8patch.py --info --dial-ev` (v0.9.0) = `dng --meta --info --dial-ev --iso`
-(`796ecbc6…`, since 2026-11-06, camera-tested); roll back to v0.8.0's `--info --dial-ev` (`4382b20c…`).**
+A new or changed piece needs its own camera test. **Author's camera: `m8patch.py --info --dial-ev` (v0.10.0) = `dng --meta --info --dial-ev --red`
+(`4cefacf1…`, since 2026-12-05, camera-tested); roll back to v0.9.0's `--info --dial-ev` (`796ecbc6…`).**
 `--dial-ev` = EV + ISO pages since v0.9.0 (piece `dial iso`; first click only opens, UP/DOWN switch pages).
 Since v0.10.0 the offered `--dial-ev` is `--dial-ev --red` (Leica-red highlight; 4 words differ from `dial iso`);
-**owner's decision 2026-11-07: shipped without its own camera test** (`WAIVED_PIECES`); owner will report later.
+shipped 2026-11-07 under the owner's waiver, camera-tested 2026-12-05 (`TESTED_PIECES['dial red']`; `WAIVED_PIECES` empty).
 Owner's decisions: no histogram / image screens (PLAY has one); INFO = Camera stats (an M10-style
 overview was built and rejected 2026-11-03); stock tone curves stay the default (a built-in MODERN
 curve, old stage 12, was flashed and rolled back 2026-10-27).
