@@ -1378,7 +1378,7 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
         of each strip band, `0xFEB11EA6` releases the rows to stream through the FPGA (`0x08000000`).
 - **PXA JPEG compression (the final stage):**
   - PXA `0x3CF24` writes the EXIF + MakerNote + JPEG header (`0x7370C`) into the 8 MB output ring
-    buffer and copies a 512-byte table (`0x027705E0`) into PXA270 internal SRAM (`0x5D000200`).
+    buffer and copies a 512-byte table (`0x027705E0`) into PXA270 internal SRAM (`0x5D000200`). (Unverified: the PXA270's internal SRAM is at 0x5C000000, and no literal 0x5D000000-range address occurs in the image; see "PXA270 chip".)
   - As each 16-row strip of packed `Y0 Y1 Cb Cr` arrives via DMA ch.1 (`0x026F44E0`), the PXA JPG
     producer (`0x3C7FC`) calls **`0x74724` → `0x74064`**, which unpacks `Y0 Y1 Cb Cr` into 8×8 blocks
     in internal SRAM (`0x5D000000`, `0x5D000080`, `0x5D000100`, `0x5D000180`), runs DCT +
@@ -1587,6 +1587,29 @@ too but misdecodes some instructions (e.g. `PUSH.W #imm`, `JSR.A`); use Ghidra.
   calculation (0xC54C6, 0xC555A) or copied from TvManu (the dial, 0xC5640), and compared with 0x500,
   0xA00, -0x500 → **Tv looks like APEX × 256 and is the camera's current shutter time** (not a
   stored last-shot value); how often it is recomputed outside a half-press is not read yet.
+
+## PXA270 chip (Intel datasheet + firmware check, 2026-12-05)
+
+Source: Intel PXA270 *Electrical, Mechanical, and Thermal Specification* (order 280002-006, via
+Toradex docs) — electrical / timing data; register-level details are in Intel's *PXA27x Processor
+Family Developer's Manual* (not read). Chip: XScale with **Intel Wireless MMX** (64-bit SIMD),
+32 KB I-cache + 32 KB D-cache + 2 KB mini D-cache, **256 KB internal SRAM**, CPU clock 104–624 MHz,
+four SDRAM banks, six static chip selects, LCD controller, SD/MMC, 3 SSP, 2 I²C, 3 UARTs, USB
+client/host/OTG, keypad interface, Quick Capture camera interface.
+
+- **Internal SRAM is in use:** the LCD driver (0x9617C / 0x962EC, "LCDHW", 320 × 240) places the
+  LCD controller's DMA descriptors at **0x5C007000 / 0x5C007020 / 0x5C007220**; the framebuffer may
+  live there too (320 × 240 × 3 = 230,400 bytes fits in 256 KB; not traced). So it is not free space
+  for new code. No literal in the 0x5D000000 range occurs in the image (the JPG-encoder SRAM
+  addresses in the pipeline section above come from another tool and are unverified).
+- **Clock and coprocessor access are not set in the `.upd`:** no clock-manager (CCCR 0x41300000)
+  literal and no CPAR write (`mcr p15, 0, …, c15, c1`) in the PXA image → RedBoot sets the CPU
+  speed and coprocessor access; the M8's clock and whether Wireless MMX is enabled are unknown.
+  Using Wireless MMX would also need a change to the "ARMv5TE only" rule.
+- **Quick Capture is not used:** the image arrives from the FPGA by plain DMA from nCS 0x08000000
+  ("Pixels" above).
+- Not in this datasheet but worth reading in the Developer's Manual for UI work: LCD overlays and
+  hardware cursor.
 
 ## Next project: in-camera 14-bit DNG (idea) — full plan in `docs/DNG_PLAN.md`
 
