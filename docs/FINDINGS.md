@@ -1623,6 +1623,29 @@ client/host/OTG, keypad interface, Quick Capture camera interface.
 - Not in this datasheet but worth reading in the Developer's Manual for UI work: LCD overlays and
   hardware cursor.
 
+## Debug shell and USB (static, 2026-12-05)
+
+- **Debug shell = serial console on the PXA's FFUART**, not USB: the eCos serial-driver entry at
+  0xF123C holds the FFUART base 0x40100000 and interrupt 22 (FFUART's IRQ). The 94 debug commands
+  (`tools/m8_reclaim.py` lists them with their help texts) print with printf to that console or
+  read / write card files (`screenshot`, `writejpgipp`, `encode`, `fb`, `readbmp`); `broff` =
+  "disable serial byte receiver". `dbg` / `lsdbg` switch debug-output flags (names next to each
+  other in the image: `usb`, `blackfin`, `fcint`, `dr`, `ptpint`; `ptpint` is such a flag, not a
+  command). On a production M8 the FFUART is presumably internal test pads (not located). Other
+  0x401/0x406/0x407 "addresses" found in the image are double-precision constants (4.0, 128.0,
+  256.0), not UART / USB registers.
+- **USB = external Hi-Speed device controller at 0x60000000**: `usbdump` (0x29920 → 0x808EC) prints
+  Address, Mode, Int-Cfg, Int-En, EP-Index, Ctrl-Fn, Buffer-Len, Buffer-Stat, EP-MAX-Size, EP-Typ,
+  Interrupt and Chip Id — the register set of an **NXP / Philips ISP1581 / ISP1582 USB 2.0
+  Hi-Speed controller** (identified from the register names, chip ID not read). Used for picture
+  transfer ("PTP compatible Protocol", "Leica Camera AG"). `usbdump` also prints **"Interrupt
+  Protocol not available in Release"** → a USB debug / data channel existed in development builds
+  and was left out of the release firmware.
+- **No stock debug command sends data to a computer over USB.** Options for a PC link: the FFUART
+  console (needs opening the camera, pads not located; gives the whole shell with no firmware
+  change) or a new read-only PTP vendor operation (firmware piece; PTP handler not yet located —
+  PTP opcodes like 0x1001 are not ARM immediates, so they are in literal pools or built in steps).
+
 ## Next project: in-camera 14-bit DNG (idea) — full plan in `docs/DNG_PLAN.md`
 
 RAW dump (per m8raw2dng2 docs/PROCESSING.md): 21,049,052 bytes = 54 header u16 + 2,647 rows ×
