@@ -1602,10 +1602,22 @@ client/host/OTG, keypad interface, Quick Capture camera interface.
   live there too (320 × 240 × 3 = 230,400 bytes fits in 256 KB; not traced). So it is not free space
   for new code. No literal in the 0x5D000000 range occurs in the image (the JPG-encoder SRAM
   addresses in the pipeline section above come from another tool and are unverified).
-- **Clock and coprocessor access are not set in the `.upd`:** no clock-manager (CCCR 0x41300000)
-  literal and no CPAR write (`mcr p15, 0, …, c15, c1`) in the PXA image → RedBoot sets the CPU
-  speed and coprocessor access; the M8's clock and whether Wireless MMX is enabled are unknown.
-  Using Wireless MMX would also need a change to the "ARMv5TE only" rule.
+- **CPU clock (corrected 2026-12-05: the PXA image does set it):** CCCR 0x41300000 is built with
+  `mov #0x41000000; add #0x300000`, not loaded as a literal. **0x8E6A4** (memory-controller refresh
+  0x48000004, CLKCFG 2 = frequency change, PWRMODE, then **CCCR = 0x210**, waits for it to read
+  back, then **CLKCFG = 0xB** = turbo + frequency change + fast bus) and **0x8E7A4** (refresh,
+  CLKCFG 8, PWRMODE 1, CLKCFG 9 = turbo + fast bus). CCCR 0x210: L = 16 → run 16 × 13 MHz =
+  **208 MHz**, 2N = 4 → **turbo 416 MHz**; fast bus → system bus 208 MHz, SDRAM 104 MHz (the chip's
+  maximum). Selector **0x8EA8C(mode)**: mode ≤ 1 → full change via 0x8E840 (table 0x8EA84 /
+  0x8EA88 = 0x8E7A4 / 0x8E6A4); 2 → CLKCFG 8 (turbo off, **208 MHz**); 3 → CLKCFG 9 (turbo on,
+  **416 MHz**); callers 0x24248 (start-up, mode 0 / 1) and 0x281F4 (parses a number with
+  0xBCD40, probably a debug command). **So the core most likely runs at 416 MHz** (both start-up
+  routines end with turbo on) and can drop to 208 MHz; which mode normal shooting uses is not
+  traced. The PXA270 is rated to 520 / 624 MHz depending on speed grade (fitted grade unknown) —
+  raising CCCR is not planned (stability, SDRAM / flash timings, heat near the sensor).
+- **Coprocessor access is not set in the `.upd`:** no CPAR write (`mcr p15, 0, …, c15, c1`) in
+  the PXA image → RedBoot sets it; whether Wireless MMX is enabled is unknown. Using Wireless MMX
+  would also need a change to the "ARMv5TE only" rule.
 - **Quick Capture is not used:** the image arrives from the FPGA by plain DMA from nCS 0x08000000
   ("Pixels" above).
 - Not in this datasheet but worth reading in the Developer's Manual for UI work: LCD overlays and
