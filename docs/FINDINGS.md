@@ -1421,8 +1421,22 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
     `--meta` RAWs (L1032101/02, 1/125-1/180 s, ISO 320 — longer and twice the gain, so a hot pixel
     should be brighter) **5 of them read like their neighbours** ((386, 872), (618, 1038),
     (1071, 764), (1970, 3236), (2329, 1175)) and **3 are still hot** ((2345, 3447), (2582, 3799),
-    (2621, 3803): ~3-4 × neighbours) → the 5 are in the factory map, the 3 are not. The repaired
-    values are not the plain mean of the ±2 neighbours (list repair formula not read).
+    (2621, 3803): ~3-4 × neighbours) → the 5 are in the factory map, the 3 are not.
+  - **Repair formula** (points: 0xFFA10702's loop from 0xFFA10C32 skips points within 6 px of the
+    window edge and calls **0xFFA105EC**, the same routine as the dynamic fix; the 3-word types go
+    to 0xFFA03EAC, not read). On the raw Bayer frame, p = pixel offsets from the defect, h(v) =
+    (v + (v < 0)) >>> 1 (halve, rounding toward zero), 16-bit arithmetic:
+    up = p(y−2) − h(p(y−3) + p(y−1)), dn = p(y+2) − h(p(y+1) + p(y+3)), gradV = |up − dn|;
+    lf = p(x−2) − h(p(x−3) + p(x−1)), rt = p(x+2) − h(p(x+1) + p(x+3)), gradH = |lf − rt|;
+    **if gradV < gradH: new = h(up + dn) + h(p(y−1) + p(y+1)), else new = h(lf + rt) +
+    h(p(x−1) + p(x+1))**, clamped to 0…16383 — interpolation from the other-colour neighbours (±1)
+    plus the mean colour difference of the same-colour ones (±2), along the smoother direction.
+    **Checked on the owner's `--meta` RAWs: 8 of the 10 repaired pixels (5 positions × 2 files)
+    equal the formula exactly**; the other 2 ((386, 872) in L1032101, (1071, 764) in L1032102,
+    isolated pixels, no defect nearby) equal the *horizontal* estimate exactly although gradV <
+    gradH. Alternative direction rules fit worse (≤ 5/10). Hypothesis, not checked: those two are
+    listed as a 3-word entry type (handled by 0xFFA03EAC, e.g. a 1-pixel column segment repaired
+    horizontally).
   - **Dynamic detector, stage bit 6** (+0x578 = 0xFF800954 ≥ 0): full-size JPG / 8-bit DNG tiles:
     0xFEB0F598 → 0xFFA10D54 flags a pixel whose same-colour neighbours all lie outside value ±
     ((c + value) × g >> 8) (thresholds copied from the GAMMA header +0x14C into 0xFF80095C), then
