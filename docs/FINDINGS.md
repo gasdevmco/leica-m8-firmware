@@ -573,6 +573,34 @@ Question: can PLAY show our 14-bit file (named `.DNG`) when no JPG is written?
   not in `BUILDS`), `tools/asm/m8_dngplay.s`, `m8_wrapdng.py --play`, the savetest `--play` cases, and the
   emulator harness for PLAY's reader (`work/play/playtest.py`, scratch).
 
+## `.BIA` in PLAY: Leica's bug (owner report + static, 2026-12-05)
+
+- **Owner report (v0.10.0, JPG fine+RAW):** after a long exposure that writes a `.BIA`, PLAY shows
+  only the name `L….BIA` instead of the JPG. After a power cycle PLAY shows the JPG as expected.
+- **Cause (static):**
+  - The power-up card scan (0x39174) takes only names ending in `DNG` or `JPG` into the
+    playback list.
+  - Files written while the camera runs are added to the list whatever their type.
+  - PLAY's four list walkers (0x389E8, 0x38B38, 0x38C68, 0x38DF8; probably first / last / next /
+    previous) skip an entry when 0x884A4 ("name ends with") matches `RAW` (0xD6590). Nothing
+    skips `BIA`, so PLAY lands on the `.BIA`.
+  - The loader 0x46354 draws only JPG and DNG, so the file shows by name only (as stage 5's `.DNG`).
+  - Assumed, not emulated: PLAY picks the `.BIA` because it has the same number as its JPG.
+- **Not caused by our pieces:** none of their regions is in the playback-list or PLAY code. A `.BIA`
+  only comes with a RAW file (job +0x21A), which stock writes only in service mode, so stock users
+  don't see it. Workaround: power cycle.
+- **Where the `.BIA` comes from:**
+  - The long exposure's dark frame is a second capture job. The end-of-capture handler 0x35984
+    calls 0x34518, which sets job +0x21A = 1 on `[app+0x17E30]`.
+  - The store routine (0x3CB04) then names that job's raw file `.BIA`.
+  - The JPG still needs the dark frame (slot +0x24), so only the file could be skipped, not the
+    capture.
+- **Possible fixes, not pursued (owner's decision 2026-12-05):**
+  1. Make the four walkers skip `BIA` as well as `RAW`, via a small helper.
+  2. Don't write the `.BIA`: clear the dark-frame job's RAW flag in 0x34518. This first needs the
+     job-release path traced (completion handler 0x34E0C; how DNG+JPG mode releases its dark-frame
+     job), or the job's buffer might never be freed.
+
 ## Camera's own 8-bit DNG vs the 14-bit data (file analysis, 2026-10-21)
 
 From `fromcameraimports/L1031921.DNG` (camera DNG mode, ISO 160) compared with the stage-5 14-bit file
