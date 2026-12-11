@@ -434,6 +434,7 @@ names. `m8_emutest.py` needs the RAW-patch build at `firmware/patched/m8-2_014.u
 | `tools/m8_font.py` | Decodes and renders the camera's GUI fonts |
 | `tools/m8_reclaim.py` | Ranks unused debug commands as space for new code |
 | `tools/m8_profileinfo.py` | Describes Adobe `.dcp` / ICC (Capture One) colour profiles; see [docs/RAW_PROFILES.md](docs/RAW_PROFILES.md) |
+| `tools/m8_profilefit.py` | How close a single camera colour matrix gets to those profiles (needs numpy) |
 | `tools/armtools.py`, `tools/split_upd.py`, `tools/ghidra/` | Analysis helpers |
 | `docs/FINDINGS.md` | Reverse-engineering notes: addresses, formats, hardware test log |
 | `docs/DNG_PLAN.md` | Design and staged plan for the in-camera DNG |

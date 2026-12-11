@@ -105,3 +105,48 @@ channel responds differently. That is an inference from the name, not documented
   - A DNG can embed a profile, but this LookTable alone is about 110 KB. The tag block written by the
     camera lives in a 7,952-byte unused sensor row.
   - So at most a tone curve and a profile name could ever be embedded by the camera.
+
+## Can a camera matrix reproduce them? (desktop test, 2026-12-11)
+
+The M8's JPG pipeline is known to have one 3 × 3 colour matrix and per-channel tone curves. So the
+question is how close the best possible matrix gets to each profile's colour. Tone is left out on
+purpose: curves can be copied separately.
+
+Run it on your own copies with numpy:
+
+    work/venv/bin/python tools/m8_profilefit.py look "M8 Digital Camera Camera Standard.dcp"
+    work/venv/bin/python tools/m8_profilefit.py icc LeicaM8-Generic.icm "LeicaM8-Generic UV-IR.icm"
+
+**Method**
+- **Error measure:** CIEDE2000 (ΔE00) on the 24 ColorChecker patches (X-Rite Lab D50 values) and on a
+  broad set of everyday colours (L\* 20–90, chroma up to 70). As a rough guide, about 1 is barely
+  visible side by side, 2–3 is noticeable and 5 or more is obvious.
+- **Greys stay grey:** the matrix is constrained to keep neutrals neutral, as a camera matrix must.
+- **Adobe:** the LookTable is applied as the DNG SDK does (HSV in linear ProPhoto RGB, trilinear
+  interpolation) and compared with the same colours through the best matrix. A matrix in ProPhoto
+  corresponds to a matrix in any other linear RGB space, including the camera's.
+- **Capture One:** the 33³ grid is compared with "tone + matrix". The tone is taken from the grid's own
+  grey axis, so greys match exactly and what remains is colour. The ColorChecker patches are found in
+  the grid by solving it backwards.
+
+**Results (mean / worst ΔE00)**
+
+| Target | ColorChecker | Broad set |
+|---|---|---|
+| Adobe Camera Standard look: no look at all | 3.7 / 8.2 | 5.6 / 17.8 |
+| Adobe Camera Standard look: best matrix | 2.7–2.9 / 6.1–6.5 | 4.8 / 18.7 |
+| Capture One generic: best matrix | 2.5 / 5.3 | 3.5 / 9.3 |
+| Capture One generic UV-IR: best matrix | 2.4 / 5.1 | 3.5 / 11.2 |
+
+**What this means**
+- **Adobe:** a matrix closes only about a quarter of the gap. It helps for oranges and blues
+  (orange 7.0 → 4.2, blue 3.5 → 2.1). It barely helps for skin, reds and yellows (light skin 5.8 → 6.1,
+  moderate red 8.2 → 6.0), where the look changes brightness and hue per region.
+- **Capture One:** the grid is a calibration rather than a stylised look, so it is closer to a matrix.
+  The best matrix still misses by about 2.5 on average, most on bluish green, skin and reds (4–5).
+  Capture One's own tone curve is not part of the profile, so its full look cannot be read from these
+  files.
+- **So:** in the camera, a profile could copy the tone curve and get part of the way on colour. To
+  reproduce either profile closely, the JPG pipeline would need a hue-aware (3-D) colour stage. None
+  has been found in the image processor's code so far, though it has not been searched for
+  specifically.

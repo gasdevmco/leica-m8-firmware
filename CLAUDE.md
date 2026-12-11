@@ -91,6 +91,7 @@ For Goal 2, read `docs/DNG_PLAN.md` — the agreed approach, tag list, constrain
 - `tools/ncp.py` — Nikon Picture Control (.NCP) reader (no M8 knowledge).
 - `tools/m8_profileinfo.py` — read-only summary of Adobe .dcp / ICC (Capture One) profiles; research in
   `docs/RAW_PROFILES.md`. `profiles/` holds the owner's Adobe/Phase One files: gitignored, never commit them.
+- `tools/m8_profilefit.py` — best 3x3 matrix vs a .dcp LookTable (`look`) or ICC grid (`icc`), dE2000 (numpy).
 - `tools/m8_curvesim.py` — renders .LUT curves from a RAW + its camera JPG (fits the camera's colour from
   the JPG; checks itself against the JPG, ~2 levels): `… m8_curvesim.py STOCK.upd X.RAW A.LUT [B.LUT]` → `build/curves/`
 - `tools/m8_curvetest.py` — curve checks (~1 s): Leica rebuild, valid tables, stage 12 vs 11 only in GAMMA curves.
