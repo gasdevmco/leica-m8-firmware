@@ -30,7 +30,7 @@ writes by the header block (0x3CE48-0x3CF20) same addresses as the flashed build
 trace identical to the flashed build, only the type-0 path reaches the header block,
 settings loader/menu unchanged (m8_emutest), declared-regions diff (m8_dngpatch).
 
-Usage:  work/venv/bin/python tools/m8_savetest.py [--build raw-menu|dng [--meta [--serial]] [--info|--profiles] [--dial-ev [--red]] [--bia]]
+Usage:  work/venv/bin/python tools/m8_savetest.py [--build raw-menu|dng [--meta [--serial]] [--info|--profiles] [--dial-ev [--red [--lens]]] [--bia]]
                                                   [--stage N] [--quick] [-v]
         (default: the 4 offered builds, dng --meta [--info] [--dial-ev], + the diagnostic builds 1, 2,
         3, 5 (canary, idle, dump, .DNG names); --build: any build, also earlier ones;
@@ -426,14 +426,14 @@ def main():
     if '--build' in sys.argv:
         i = sys.argv.index('--build') + 1
         flags = []
-        while i < len(sys.argv) and sys.argv[i] in ('raw-menu', 'dng', '--meta', '--serial', '--play', '--info', '--profiles', '--dial-ev', '--red', '--bia'):
+        while i < len(sys.argv) and sys.argv[i] in ('raw-menu', 'dng', '--meta', '--serial', '--play', '--info', '--profiles', '--dial-ev', '--red', '--lens', '--bia'):
             flags.append(sys.argv[i])
             i += 1
         option = [f for f in flags if not f.startswith('--')]
         screen = [f[2:] for f in flags if f in ('--info', '--profiles')]
         if len(option) != 1 or len(screen) > 1:
             raise SystemExit(__doc__)
-        dial = ('red' if '--red' in flags else True) if '--dial-ev' in flags else False
+        dial = ('lens' if '--lens' in flags else 'red' if '--red' in flags else True) if '--dial-ev' in flags else False
         b = (option[0], screen[0] if screen else None, dial,
              'play' if '--play' in flags else 'serial' if '--serial' in flags else '--meta' in flags, '--bia' in flags)
         targets = [(dp.build_name(*b), dp.build_pieces(*b), 'build ' + dp.build_name(*b))]

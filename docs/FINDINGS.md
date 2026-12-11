@@ -1367,6 +1367,88 @@ a filter: "+ UV/IR" means the owner says one is fitted.
   "Blackfin code: JPG / DNG / RAW pipeline" below). A coded-lens wall test on hardware would still
   serve as independent confirmation.
 
+### Lens byte path in the PXA (static trace, 2026-12-11, research only)
+
+Goal: manual lens selection for uncoded lenses (owner's idea). Nothing built. Addresses are PXA;
+`ctx` = body-link object (the GUI getter's object + 0x10), `L` = ctx+0x4544 (lens-detection state).
+
+- **Raw byte** = mount code × 4 + frame-line bits, from the body controller in two messages:
+  0x3F064 (lens message, byte 1) and 0x3F15C (status message, byte 0x14; re-resolves only when the
+  code part differs from the stored result).
+- **`lens_entry(byte)` 0x3E29C** = 0xD7D90 + (byte >> 2) × 0x48 (the only user of the table pointer).
+- **`resolve(L, raw)` 0x3E56C** → the lens byte the rest of the firmware uses; stored at
+  **ctx+0x451C** (by 0x3F094, 0x3F278, 0x3FB64) and L+8 (on change it also calls 0x3E504 → 0x402BC,
+  a listener notify). Returns 0 = "uncoded" when **L+4 = 0 (Lens Detection Off)**, when the entry's
+  +0x18 is 0 (unknown code; entry 0 "Uncoded"), or when the mount's frame-line bits don't fit the entry.
+  Zoom entries (+4 = 0, Tri-Elmar) take the frame-line bits as the focal position. 4 callers:
+  0x3F088, 0x3F274, 0x3FB5C, 0x401C4.
+- **Menu → L:** 0x3FB20 (body-link command case 0xD; from 0x3DEAC / 0x3E0AC) with the setting
+  0 Off / 1 Auto / 2 Auto + UV/IR: `set_detection` 0x3E384 writes **L+4 = (setting ≠ 0)**, **L+5 =
+  (setting = 2)** (L+4 = 0 also clears L+8, L+0xC), then re-resolves the stored byte. So Off is applied
+  inside resolve. The setting itself is not touched here (EEPROM is Leica's settings code).
+- **Consumers of the resolved byte (ctx+0x451C):**
+  - GUI getter 0x3DEE4: property **0xD** = the byte; property **0xC8** = 0x3F45C → 0x3E360 (u16 at
+    +0x2A of the lens record from 0x3E2B4 / tables 0xD9008 (0xB8 stride, keyed by code) / default
+    0xD9178), << 8.
+  - **Shot set-up 0x35620** asks for 0xC8 and 0xD → 0x6E08C(S, …): **S+0x9C = lens byte (MakerNote
+    0x310)**, S+0x94 = the 0xC8 value; then 0x3B2DC(job, byte): **job+0x23E = lens byte**, job+0x24E/
+    0x250 = 0x3E3A0(byte) (entry focal length, 35 when the entry has none), inside the develop block
+    job+0x21C (sent to the Blackfin with cmd 0x25; confirmed below).
+  - "Objektiv Name:" service page 0x636B4 → 0x3F478 → 0x3E434.
+- **What the body controller gets back** (0x3F064's reply, 0x32 bytes): lens record (0x3E2B4), focal
+  (0x3F050 → 0x3E3C0) and OBJ byte (0x3E4D8: entry+0x1C | 0x80 if L+5) are computed from the **raw**
+  byte, not the resolved one; only reply+0x31 bit 0 = (resolved ≠ raw). Stock already sends that bit
+  set (Detection Off with a coded lens).
+- **Blackfin side (core A; core B mirrors it):**
+  - job+0x23E = develop-block **0x22** → unpacked by 0xFEB16860 into **cfg+0x58** (0xFF8076BC; 0 for
+    review frames). The aperture step job+0x240 = block 0x24 → cfg+0x54.
+  - 0xFEB15104 at 0xFEB152C4: `idx = lensmap[cfg+0x58]` (working copy [0xFF800A30] of OBJ's 256-byte
+    map). **idx 0 → +0x5E8 = 0, lens shading off**; else (0xFEB155C0) set = apmap[(idx−1) × 11 + cfg+0x54]
+    → +0x5EC, model type[idx−1] → 0xFF8009C4. So **the resolved lens byte is what selects the OBJ
+    correction.**
+  - **UV/IR is not taken from the body link:** 0xFEB152A2 copies cfg+0x5C (develop block 0x30 =
+    (P+0x4C & 0xF) == 2, the profile's Lens Detection setting, FINDINGS "Job settings") to 0xFF8009CC
+    (= 0x3DC+0x5F0; on change it drops the cached gain map). 0xFEB1283E then copies the working tables:
+    lens map 0x614 → [0xA30]; aperture map **F (0x9F4) if 0xFF8009CC = 0, else G (0x9F8)** → [0xA34];
+    model types F (0x9FC) / G (0xA00) → [0xA38]. (Raw pointers from parser 0xFEB127CC at 0x3DC+0x614…
+    0x634 = lens map, apmap F, apmap G, type F, type G, table F, table G, the two 33-entry tables.)
+  - Consequence: Off → resolve returns 0 → lensmap[0] = 0 → no shading, whatever block 0x30 says; Auto /
+    Auto + UV/IR pick F / G for whatever lens byte arrives, including a substituted one.
+- **job+0x24E / 0x250 (0x3E3A0)** = the entry's focal length, **35 when the entry has none** (entry 0
+  "Uncoded" has focal 0) — this goes to the Blackfin (block 0x32 / 0x34; use not traced), not to EXIF.
+- **EXIF FocalLength (0x920A)** is written by the JPG EXIF writer 0x6DDAC from S+0x4C (ApertureValue
+  +0x44, ISO +0x54, ExposureBias +0x58). S+0x4C is zeroed by 0x6E250 / 0x6E600 (and two twins) and copied
+  by 0x3B8F0; no writer found in the shot set-up (0x35620 / 0x28AB4 → 0x6E08C, 0x219F0, 0x3B2DC) or by a
+  store-pattern scan. Open: whether stock ever fills it on the M8 (a coded-lens JPG would tell). Lightroom's
+  lens-profile choice for Leica uses the MakerNote lens type (0x310), which the resolved byte does fill.
+- **Hook candidate (not built):** wrap `resolve` at its 4 call sites (or its entry): if the raw code is 0
+  (uncoded) and a lens was picked, pass the picked byte (its code × 4 + the table's frame-line bits)
+  instead. Off still returns 0 inside Leica's code; a coded lens is never replaced; the reply to the
+  body controller stays computed from the raw byte, so the M16C sees exactly what stock sends.
+
+### `--lens` test build (2026-12-11, built, not flashed)
+
+Plan, owner's decisions, camera test plan: `docs/LENS_PLAN.md`.
+- **Pieces** (`DIAL_LENS_PIECES`, dial = 'lens'):
+  - `ev lens` (eviso: m8_infoeviso_lens.s);
+  - `ev iso key` / `ev iso held` (unchanged entries);
+  - `ev lens timer` (0xEF2B4 → 0x2C658);
+  - `lens` (bf_ldrcomp 0x2BAE4: m8_lens.s);
+  - `lens page` (bf_checktrans 0x2B4B0: m8_lenspage.s; its only other reference was the registration
+    word 0x2DAB0);
+  - `lens site 1-4` (the 4 `bl 0x3E56C` → `bl 0x2BAEC`).
+- **Test build** `dng --meta --serial --info --dial-ev --red --lens --bia` = **`44b1bf32…`**, i.e. v0.12.0
+  (`b84e42a3`) plus these pieces only.
+- **Checks:**
+  - m8_lenstest 62/0. The wrapper with no pick is identical to stock in 3,072 cases (result, writes,
+    calls, registers at resolve's entry); a coded lens with a pick is stock; an uncoded lens + pick =
+    stock resolve on the picked byte. The 16-18-21 zoom resolves 0x41 → 0x42 through Leica's zoom path,
+    as a coded one would.
+  - Key handler as v0.12.0 for every key and state.
+  - m8_savetest 77/0, m8_combotest 59/0, m8_evtest 260/0.
+- **Lens page "In use"** reads the resolved byte at [[0xD421C] + 0x95EC] (body-link object
+  [0xD421C] + 0x50D0, as the "Objektiv Name" page reaches it at 0x63704).
+
 ## Known 2.024 issue
 
 Some bodies stop saving images after 2.024 (LED blinks, nothing written). Fixed for some

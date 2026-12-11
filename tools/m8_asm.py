@@ -35,6 +35,30 @@ def assemble(src):
     return text
 
 
+def symbols(src):
+    """Label -> offset in .text (local labels included), for checking fixed entry addresses."""
+    with tempfile.TemporaryDirectory() as d:
+        obj = os.path.join(d, 'out.o')
+        subprocess.run(['clang', *FLAGS, '-I', os.path.dirname(os.path.abspath(src)), src, '-o', obj], check=True)
+        elf = open(obj, 'rb').read()
+    shoff, = struct.unpack_from('<I', elf, 0x20)
+    shentsize, shnum, shstrndx = struct.unpack_from('<HHH', elf, 0x2E)
+    secs = [struct.unpack_from('<10I', elf, shoff + i * shentsize) for i in range(shnum)]
+    names = secs[shstrndx]
+    name = lambda s: elf[names[4] + s[0]:].split(b'\0')[0].decode()
+    text_idx = next(i for i, s in enumerate(secs) if name(s) == '.text')
+    out = {}
+    for s in secs:
+        if s[1] == 2:                                       # SHT_SYMTAB
+            strtab = secs[s[6]]
+            for o in range(s[4], s[4] + s[5], 16):
+                st_name, st_value, _, _, _, st_shndx = struct.unpack_from('<IIIBBH', elf, o)
+                n = elf[strtab[4] + st_name:].split(b'\0')[0].decode()
+                if st_shndx == text_idx and n and not n.startswith('$'):
+                    out[n] = st_value
+    return out
+
+
 if __name__ == '__main__':
     b = assemble(sys.argv[1])
     print(f'{len(b)} bytes, sha256 {hashlib.sha256(b).hexdigest()}')

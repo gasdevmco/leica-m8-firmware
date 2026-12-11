@@ -67,6 +67,13 @@
     .equ HILITE,     0xFD20         @ amber (camera-tested in 796ecbc6)
     .equ HITEXT,     BLACK
     .endif
+    .ifndef LENS
+    .set    LENS, 0                 @ 1 = m8_infoeviso_lens.s: third page, Lens (m8_lens.s, --lens)
+    .endif
+    .if LENS
+    .equ VT_LENS,    0x0002BB24     @ m8_lens.s: the Lens page's method table
+    .equ LENS_STEP,  0x0002BB7C     @ m8_lens.s: (key) next / previous lens
+    .endif
     .equ X0,         34             @ EV scale: tick i at X0 + i * DX, i = 0..18
     .equ DX,         14
     .equ YS,         140
@@ -246,11 +253,20 @@ title:                              @ (this)
     la      r3, vt_iso
     cmp     r4, r3
     ldreq   r2, =(BASE + s_iso - start)   @ ISO page
+    .if LENS
+    ldr     r3, =VT_LENS
+    cmp     r4, r3
+    ldreq   r2, =(BASE + s_lens - start)  @ Lens page
+    .endif
     ldr     r3, =(WHITE | F3)
     lcall   text
     mov     r0, #8
     mov     r1, #218
+    .if LENS
+    la      r2, s_foot3
+    .else
     la      r2, s_foot
+    .endif
     ldr     r3, =(FOOT | F3)
     lcall   text
     pop     {r4, pc}
@@ -346,10 +362,20 @@ on_key:                             @ (this, key)
     la      r3, vt_iso
     cmp     r2, r3
     beq     1f
+    .if LENS
+    ldr     r3, =VT_LENS
+    cmp     r2, r3
+    moveq   r0, r1
+    beq     3f
+    .endif
     fcall   EV_STEP                 @ EV page: Leica's step (r1 = key)
     b       2f
 1:  mov     r0, r1
     lcall   iso_step                @ ISO page
+    .if LENS
+    b       2f
+3:  fcall   LENS_STEP               @ Lens page
+    .endif
 2:  mov     r0, r4
     lcall   arm
     mov     r0, r4
@@ -360,11 +386,32 @@ redraw:
     ldr     pc, [r2, #0x1C]         @ redraw (method +0x1C, as stages 7 and 13), r0 = this
 swap:
     ldr     r2, [r0]
+    .if LENS
+    cmp     r1, #'d'                @ DOWN: EV -> ISO -> Lens -> EV; UP: the other way
+    la      r1, vt_ev
+    la      r3, vt_iso
+    ldr     ip, =VT_LENS
+    beq     5f
+    cmp     r2, r3
+    moveq   r3, r1                  @ UP: ISO -> EV
+    beq     6f
+    cmp     r2, ip
+    beq     6f                      @ Lens -> ISO
+    mov     r3, ip                  @ EV -> Lens
+    b       6f
+5:  cmp     r2, r1
+    beq     6f                      @ DOWN: EV -> ISO
+    cmp     r2, r3
+    moveq   r3, ip                  @ ISO -> Lens
+    movne   r3, r1                  @ Lens -> EV
+6:  str     r3, [r0]
+    .else
     la      r1, vt_ev
     la      r3, vt_iso
     cmp     r2, r3
     moveq   r3, r1                  @ ISO -> EV, EV -> ISO
     str     r3, [r0]
+    .endif
     push    {r0, lr}
     lcall   arm
     pop     {r0, lr}
@@ -384,6 +431,10 @@ ev_timer:                           @ (app, event): GUI event 0x271E
     beq     1f
     la      r2, vt_iso
     cmp     r3, r2
+    .if LENS
+    ldrne   r2, =VT_LENS
+    cmpne   r3, r2
+    .endif
     ldrne   pc, =TIMER_ORIG         @ not ours: Leica's handler (r0, r1 unchanged)
 1:  push    {lr}
     mov     r0, ip
@@ -494,6 +545,10 @@ s_title:  .asciz "Exposure compensation"
 s_iso:    .asciz "ISO"
 s_foot:   .asciz "Dial: adjust  UP/DN: EV/ISO  SET: ok"
 s_auto:   .asciz "AUTO"
+    .if LENS
+s_lens:   .asciz "Lens"
+s_foot3:  .asciz "Dial: adjust  UP/DN: page  SET: ok"
+    .endif
 s_fmt:    .asciz "%s EV"
 s_m3:     .asciz "-3"
 s_0:      .asciz "0"
