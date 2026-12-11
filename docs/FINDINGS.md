@@ -842,6 +842,47 @@ L1031919 (ISO 160, different scene). File-level evidence only; the firmware rout
     - the .BIA is a normal dark frame (mean 360, black 368 at ISO 640), with the TIFF header bytes
       only and its trailing row untouched (hook and raw_fetch skip it).
 
+### `--serial`: body serial number in the DNG (2026-12-06; camera-tested 2026-12-11, offered since v0.12.0)
+
+- **Owner's request:** the serial number in standard tags. Until now it sat only in the Leica
+  MakerNote (0x303, LONG, S+0xC8), which `--meta` copies from the job.
+- **Stock format:** the camera's own DNG mode writes `CameraSerialNumber` (0xC62F) as ASCII, count 8:
+  7 digits + NUL (m8raw2dng2's L1030602.DNG). The JPG has no standard serial tag. 0x6D400 reads the
+  value with `ldr ip, [S, #0xC8]` (an aligned word).
+- **Build `dng --meta --serial`** (m8_dngpatch `meta = 'serial'`, `SERIAL_PIECES` = tiff, **serial**,
+  **serial code**, meta hook, meta fetch):
+  - **serial code** (`tools/asm/m8_dngserial.s`, 676 of 760 bytes in writejpgipp): m8_dngmeta.s plus
+    a step `serial` placed after raw_fetch.
+    - The wb step's exits branch to it, then it goes on to `flush`. That shifts flush / done /
+      .Lcopy / the literal pool by one word; their instructions are unchanged, and raw_fetch
+      (0x26F98) is byte-identical.
+    - It turns the word at job+0xCC into 7 digits (divide by 10 as `umull` by 0xCCCCCCCD, `>> 3`),
+      but only if it lies in 1,000,000..9,999,999.
+    - It writes 8 bytes through `.Lcopy` to the template offset in tables +22 (0 = none). Otherwise
+      the template's 8 NULs (an empty text) stay.
+    - No calls; writes only the trailing row and 8 stack bytes.
+  - **serial** (ldimg): the --meta tables with +22 = the offset of the serial text.
+    - Template `m8_wrapdng.build_template(maker=True, serial=True)`, 1224 bytes: IFD0 + 0xC62F
+      `CameraSerialNumber`, EXIF + 0xA431 `BodySerialNumber`, both pointing at one 8-byte value.
+    - IFD0 now has 36 tags. BlackLevel keeps its offset (274).
+    - 32 more table bytes (1452 of 1612).
+- **Tests:**
+  - m8_savetest `--build dng --meta --serial --info --dial-ev`: 77/0. File == expected; both tags
+    == the JPG MakerNote's 0x303 as text; everything --meta checks (MakerNote, AsShotNeutral cases,
+    BlackLevel, .BIA, raw_fetch, guards).
+  - Serial cases 0, 1, 999,999, 10,000,000, 0x7FFFFFFF, 0xFFFFFFFF → 8 NULs; 1,000,000,
+    1,234,567, 9,999,999 and the camera's → digits; writes only the trailing row / stack.
+  - Desktop prototype `m8_wrapdng.py X.RAW --meta --serial`: LibRaw opens it; Apple ImageIO shows
+    Exif BodySerialNumber and ExifAux SerialNumber.
+- **Test build `dng --meta --serial --info --dial-ev --red` =
+  `60f6edb68e75b9007ddc5a81cec0297b226375a1e7f70375807d6532c6c2b631`.** It differs from the
+  camera's `4cefacf1…` only in ldimg + jpgipp. Superseded, never flashed: it lacks v0.11.0's `.BIA` fix.
+- **Test build on v0.11.0 (2026-12-11): `dng --meta --serial --info --dial-ev --red --bia` =
+  `b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed`** (build/test-serial-0.11/).
+  It differs from the camera's `107ee469…` only in ldimg + jpgipp (same file size, other lumps identical).
+  m8_savetest `--build dng --meta --serial --info --dial-ev --red --bia`: 77/0. **Flashed and camera-tested
+  2026-12-11:** Lightroom shows Make, Model and Serial Number from the `.RAW` (`TESTED_PIECES['serial']`).
+
 ## GUI: screen, fonts, keys, windows (static, 2026-10-23, research for an INFO screen)
 
 Read-only research; nothing patched. Goal: a shooting-mode INFO screen (INFO does nothing in

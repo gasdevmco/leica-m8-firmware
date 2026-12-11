@@ -5,8 +5,9 @@ Build a patched Leica M8 firmware file from your own copy of Leica's stock updat
   The build   "JPG fine+RAW" (14-bit) listed in SET -> Compression and kept after power-off; in
               that mode the camera writes a JPG plus a 14-bit DNG (the file keeps the .RAW name;
               Lightroom opens it) with the shot's exposure, ISO, date, the camera's own white
-              balance (Lightroom's "As Shot" matches the JPG) and the Leica MakerNote. PLAY skips
-              the .BIA dark frames of long exposures (they used to hang the camera, issue #8).
+              balance (Lightroom's "As Shot" matches the JPG), the Leica MakerNote and the body
+              serial number (Lightroom's Serial Number). PLAY skips the .BIA dark frames of
+              long exposures (they used to hang the camera, issue #8).
   --info      add-on (experimental): INFO in shooting mode shows a Camera stats screen (shots
               taken, battery, temperature, lens code).
   --dial-ev   add-on: the rear dial sets exposure compensation and ISO in shooting mode. The
@@ -28,7 +29,7 @@ picture-profile picker); their hashes are in CHANGELOG.md. Needs only Python 3 (
 """
 import hashlib, os, sys
 
-VERSION = '0.11.0'                   # project version (CHANGELOG.md), not a Leica firmware version
+VERSION = '0.12.0'                   # project version (CHANGELOG.md), not a Leica firmware version
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'tools'))
 from m8_rawpatch import KNOWN_INPUTS
@@ -39,13 +40,13 @@ EXACT = 'this exact build tested on a camera ({})'
 PIECES = 'each piece tested on a camera; this combination tested in the emulator'
 # (firmware, INFO add-on, dial) -> (SHA-256 of the result, status). Only these exact results are
 # written. Pieces: RAW patch + DNG writer with white balance and MakerNote (m8_dngpatch `dng --meta`),
-# PLAY skips .BIA (`--bia`, since v0.11.0), INFO Camera stats, dial EV + ISO (since v0.9.0; Leica red
+# serial number (`--serial`, since v0.12.0), PLAY skips .BIA (`--bia`, since v0.11.0), INFO Camera stats, dial EV + ISO (since v0.9.0; Leica red
 # since v0.10.0) -- see README "Builds".
 TESTED = {
-    ('2.014', None, False): ('ec0db58753244d3e4d0f1bcbb22dce036a0e1827f6c3eb981ee734926ea875d0', PIECES),
-    ('2.014', 'info', False): ('3eaa14d65ce6f0020ca4204010c329423b23589a55a9de42700f01a67d96088d', PIECES),
-    ('2.014', None, 'red'): ('a8d619ab2aab4d81ca9096fc0d0e93b05ea9823cb06f2db453e5781accc43e60', PIECES),
-    ('2.014', 'info', 'red'): ('107ee4691e64b9b9f56efb9ef23b88f617975a991b80ca9b9adc4e289b75200e', EXACT.format('2026-12-11')),
+    ('2.014', None, False): ('cde20bdb5545db8ed57a423026cebfe9bfe4f93beca70cdcec02f7deb642d75f', PIECES),
+    ('2.014', 'info', False): ('a13c79b5b4a884849325296cdfa181a1336746699a8025cef73217fe49343890', PIECES),
+    ('2.014', None, 'red'): ('e3e8d213bc27a1d089bed2f3e18b68133d31d4ee0554b5a5e45d569f383d4591', PIECES),
+    ('2.014', 'info', 'red'): ('b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed', EXACT.format('2026-12-11')),
 }
 # Built, waiting for a camera test of a new piece: refused until then.
 PENDING = {}
@@ -72,7 +73,7 @@ def build(stock, info=None, dial=False):
     key = (version, info, dial)
     if key in PENDING:
         fail('this combination is built but not yet tested on a camera; nothing was written.')
-    _, out = m8_dngpatch.build_file(stock, 'dng', info, dial, True, True)   # stock -> RAW patch -> pieces; region-checked
+    _, out = m8_dngpatch.build_file(stock, 'dng', info, dial, 'serial', True)   # stock -> RAW patch -> pieces; region-checked
     want, status = TESTED[key]
     if hashlib.sha256(out).hexdigest() != want:
         fail('the result does not match the tested build; nothing was written. Please report this.')

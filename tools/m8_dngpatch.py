@@ -13,7 +13,7 @@ m8_rawpatch.py; the result must be Option 1, the flashed build f6589c41...), the
 
 m8patch.py offers 4 builds (BUILDS, since 2026-11-06, owner's decision): one base = dng --meta
 (persistent RAW + in-camera DNG + white balance and MakerNote) + --bia (PLAY skips .BIA, since
-v0.11.0), with --info and/or --dial-ev.
+v0.11.0) + --serial (body serial number in the DNG, since v0.12.0), with --info and/or --dial-ev.
 Every combination ever offered (ALL_BUILDS: 12 up to v0.6.0, plus 6 --meta in v0.7.0) can still be
 built; the camera-tested references are among them. Each piece has been tested on a camera
 (TESTED_PIECES: the flashed build and date); a build may ship when all its pieces are camera-tested
@@ -45,6 +45,10 @@ Pieces (each in one declared region, REGIONS):
           the DNG's path through 0x3B430 first, so the per-shot neutral is in the job before the RAW
           (`dng --meta` = tiff, meta, meta code, meta hook, meta fetch; the base of every offered
           build; camera-tested as dng --meta --profiles --dial-ev 4359b04b, 2026-11-05)
+  serial code  0x26D98-0x27090 as meta code, from tools/asm/m8_dngserial.s: + `serial` after raw_fetch
+          (body serial S+0xC8 as 7 digits into CameraSerialNumber / BodySerialNumber)
+  serial  0x28AB0-0x29104 as meta, template + both serial tags (one value, tables +22)
+          (`dng --meta --serial` = tiff, serial, serial code, meta hook, meta fetch; test build 2026-12-06)
   bia skip  0x2A488-0x2A75C bufstat debug command -> stub returning 0 + skip_raw (tools/asm/m8_biaskip.s:
           "ends in RAW, or else in BIA"), rest undefined fill (issue #8)
   bia walk 1-4, bia count  0x38AAC / 0x38C00 / 0x38D5C / 0x38EE8 (PLAY list walkers) and 0x69930 (image
@@ -93,7 +97,7 @@ Safety checks run on every build (the build is refused if one fails):
 Test before flashing: work/venv/bin/python tools/m8_savetest.py --build dng --profiles (any build's flags)
 Copy the output to the card as M8-2_014.UPD (the updater looks for M8.UPD / M8-x_yyy.UPD).
 
-Usage: python3 m8_dngpatch.py stock.upd out.upd raw-menu|dng [--meta] [--info | --profiles] [--dial-ev [--wake | --iso | --red]]
+Usage: python3 m8_dngpatch.py stock.upd out.upd raw-menu|dng [--meta [--serial]] [--info | --profiles] [--dial-ev [--wake | --iso | --red]]
        python3 m8_dngpatch.py stock.upd out.upd --stage N      (HISTORY or OLD_NUMBERS)
 Needs: capstone (work/venv)
 """
@@ -188,6 +192,28 @@ JPGIPP_STOCK_SHA = 'cdb0541adaddbd13ff93a8c2c48ba97d7080ddcdc55e01aca8b32500492e
 META_TEMPLATE_SHA = 'b1a2b57c837f4ff09296d56bcb6b55f74006aca5308892ef0255b4789808b6ab'   # 1192 bytes
 META_SPAN = 0x800                          # meta_hook's SPAN: every write must end inside it
 DUMP_AT, DUMP_LEN = 0x500, 0x280           # job+0..0x280 copied behind the template (desktop check)
+
+# --meta --serial: tools/asm/m8_dngserial.s at 0x26D98 (as META_CODE, plus `serial` after raw_fetch:
+# the body serial S+0xC8 as 7 digits in CameraSerialNumber + BodySerialNumber; raw_fetch byte-identical).
+# Tables in ldimg as --meta's, template with both serial tags (one 8-byte value at tables +22).
+SERIAL_CODE = bytes.fromhex(
+    '0000a0e31eff2fe1f04f2de9c8819fe546cc84e234509ce51a12d5e5000051e35a00001a42cc84e228109ce52c209ce5'
+    '20a09ce5a4319fe5030051e1a0319f05030052015100001a98619fe501001ae394319f1503608610076086e0016046e0'
+    '80319fe5030056e14800003a7c319fe5030056e14500008a002098e504b098e51c9088e28b1189e00600a0e10fe0a0e1'
+    '400000ea01b05be20700004ab200d9e0b210d9e0b420d9e0000086e0011085e00fe0a0e1370000eaf5ffffea080098e5'
+    '000050e30f00000a0c9088e2b616d5e1b820d9e10430a0e3b2c0d9e00c0051e18220a081013053e2faffff1a04202de5'
+    '000086e00d10a0e10220a0e30fe0a0e1240000ea04d08de2b801d8e1ba11d8e1000050e34100000a011085e001c9a0e3'
+    '002091e5083091e50c0052e10c0053010c209105103091050c0052010c0053013600001a042091e5143091e5000052e3'
+    '000053133100000a000086e01820a0e30fe0a0e10b0000ea2c0000ea1f00c6e3021b86e23a0f07ee360f07ee200080e2'
+    '010050e1faffff3a0000a0e39a0f07eef04fbde8c0f04ee2060050e11eff2f3102c080e000005ce11eff2f312c309fe5'
+    '033086e003005ce11eff2f8130309fe503005ce11eff2f81012052e20130d1540130c054fbffff5a1eff2fe1b88a0200'
+    '101f0000570a0000e0446f0280e00300e0bd7602e0c57602000000000000000010f09f15061097e71a12d1e5000051e3'
+    '00f09f0500f09fe570cc03009ccb0300b601d8e1000050e3cfffff0acc1095e560209fe5023041e05c209fe5020053e1'
+    'c9ffff2a08d04de207908de20020a0e30020c9e544309fe591238ce0acc1a0e10c218ce0822041e0302082e2012069e5'
+    '0c10a0e10d0059e1f6ffff8a000086e00d10a0e10820a0e30fe0a0e1c1ffffea08d08de2b4ffffea40420f0040548900'
+    'cdcccccc')
+SERIAL_CODE_SHA = 'fa102a1f2ad25ec3a2adef7c6fd1720942c903303eb6842b8ad3d4f2e6dc9202'
+SERIAL_TEMPLATE_SHA = '1924c5326180366c9c6934ae1b56bd857a6d1d782956e3ef79742de937935622'   # 1224 bytes
 
 # --play: tools/asm/m8_dngplay.s at 0x26D98 (as META_CODE, plus `thumb` after raw_fetch; SPAN 0x1400).
 # The tables in ldimg hold PLAY's layout (m8_wrapdng.build_play_template): IFD0 = 40x30 RGB image from
@@ -633,7 +659,6 @@ def bia_blob():
     return BIA_CODE + UDF * ((hi - lo - len(BIA_CODE)) // 4)
 
 
-
 def template():
     t, slots = m8_wrapdng.build_template(m8_wrapdng.BLACK)
     if hashlib.sha256(t).hexdigest() != TEMPLATE_SHA:
@@ -681,16 +706,21 @@ def ldimg_blob(mode):
     return b + UDF * ((hi - lo - len(b)) // 4)
 
 
-def meta_template():
-    t, slots = m8_wrapdng.build_template(m8_wrapdng.BLACK, maker=True)
-    if hashlib.sha256(t).hexdigest() != META_TEMPLATE_SHA:
-        raise SystemExit('--meta template changed (m8_wrapdng.build_template); re-test and update META_TEMPLATE_SHA')
+def meta_template(serial=False):
+    t, slots = m8_wrapdng.build_template(m8_wrapdng.BLACK, maker=True, serial=serial)
+    if hashlib.sha256(t).hexdigest() != (SERIAL_TEMPLATE_SHA if serial else META_TEMPLATE_SHA):
+        raise SystemExit('--meta template changed (m8_wrapdng.build_template); re-test and update '
+                         + ('SERIAL_TEMPLATE_SHA' if serial else 'META_TEMPLATE_SHA'))
     return t, slots
 
 
-def meta_slot_table():
+def serial_template():
+    return meta_template(serial=True)
+
+
+def meta_slot_table(serial=False):
     """[(name, template offset, job offset, length)]: dng's slots, the MakerNote values, the dump."""
-    t, slots = meta_template()
+    t, slots = meta_template(serial)
     out = []
     for _, name, _, _, where in m8_wrapdng.SHOT_FIELDS:
         if where.startswith('S+'):
@@ -703,26 +733,31 @@ def meta_slot_table():
     return out
 
 
-def meta_tables():
+def meta_tables(serial=False):
     """+0 template length, +4 slot count, +8 BlackLevel offset, +12 ISO thresholds + base black,
-    +24 u16 AsShotNeutral offset, +26 u16 job offset of the camera's neutral, +28 slots, template."""
-    t, slots = meta_template()
-    st = meta_slot_table()
+    +22 u16 serial text offset (--serial; else 0), +24 u16 AsShotNeutral offset, +26 u16 job offset
+    of the camera's neutral, +28 slots, template."""
+    t, slots = meta_template(serial)
+    st = meta_slot_table(serial)
     boff, steps, base = black_table()
     t_boff, n, typ = slots['BlackLevel']
     assert (t_boff, n, typ) == (boff, 2, 3)              # BlackLevel sits where dng has it
     woff, n, typ = slots['AsShotNeutral']
     assert (n, typ) == (24, 5)
-    b = struct.pack('<3I', len(t), len(st), boff) + struct.pack('<6H', *steps, base, 0)
+    soff = 0
+    if serial:
+        soff, n, typ = slots['Serial']
+        assert (n, typ) == (m8_wrapdng.SERIAL_LEN, m8_wrapdng.ASCII) and 0 < soff and soff + n <= len(t)
+    b = struct.pack('<3I', len(t), len(st), boff) + struct.pack('<6H', *steps, base, soff)
     b += struct.pack('<2H', woff, 4 + m8_wrapdng.NEUTRAL_S)
     b += b''.join(struct.pack('<4H', off, src, n, 0) for _, off, src, n in st)
     return b + t
 
 
-def meta_blob():
-    """ldimg for --meta: the stub (as dng's), then the tables, rest undefined fill."""
+def meta_blob(serial=False):
+    """ldimg for --meta (--serial): the stub (as dng's), then the tables, rest undefined fill."""
     lo, hi = REGIONS['ldimg']
-    b = HOOK_CODE[:8] + meta_tables()
+    b = HOOK_CODE[:8] + meta_tables(serial)
     assert lo + 8 == META_TABLES
     b += b'\0' * (-len(b) % 4)
     if len(b) > hi - lo:
@@ -730,13 +765,14 @@ def meta_blob():
     return b + UDF * ((hi - lo - len(b)) // 4)
 
 
-def meta_code_blob():
-    if hashlib.sha256(META_CODE).hexdigest() != META_CODE_SHA:
-        raise SystemExit('META_CODE does not match its SHA-256')
+def meta_code_blob(code=None, sha=None):
+    code, sha = (META_CODE, META_CODE_SHA) if code is None else (code, sha)
+    if hashlib.sha256(code).hexdigest() != sha:
+        raise SystemExit('meta code does not match its SHA-256')
     lo, hi = REGIONS['jpgipp']
-    if len(META_CODE) > hi - lo:
+    if len(code) > hi - lo:
         raise SystemExit('writejpgipp overflow')
-    return META_CODE + UDF * ((hi - lo - len(META_CODE)) // 4)
+    return code + UDF * ((hi - lo - len(code)) // 4)
 
 
 def play_template():
@@ -884,6 +920,8 @@ def pieces():
         'meta code': ('jpgipp', REGIONS['jpgipp'][0], JPGIPP_STOCK_SHA, meta_code_blob()),
         'meta hook': ('hook', 0x3C6A8, bytes.fromhex('cfffffea'), bl(0x3C6A8, META_ENTRY)),
         'meta fetch': ('fetch', 0x3CB98, bytes.fromhex('3400001a'), b(0x3CB98, META_FETCH)),
+        'serial': ('ldimg', lo, LDIMG_STOCK_SHA, meta_blob(serial=True)),
+        'serial code': ('jpgipp', REGIONS['jpgipp'][0], JPGIPP_STOCK_SHA, meta_code_blob(SERIAL_CODE, SERIAL_CODE_SHA)),
         'play': ('ldimg', lo, LDIMG_STOCK_SHA, play_blob()),
         'play code': ('jpgipp', REGIONS['jpgipp'][0], JPGIPP_STOCK_SHA, play_code_blob()),
         'bia skip': ('bufstat', REGIONS['bufstat'][0], BUFSTAT_STOCK_SHA, bia_blob()),
@@ -937,12 +975,15 @@ DIAL_ISO_PIECES = ['ev iso', 'ev iso key', 'ev iso held', 'ev iso timer']
 DIAL_RED_PIECES = ['ev red', 'ev iso key', 'ev iso held', 'ev iso timer']
 # --bia (issue #8): PLAY skips .BIA as .RAW; camera-tested 2026-12-11 (107ee469); in every offered build since v0.11.0
 BIA_PIECES = ['bia skip'] + list(BIA_SITES)
+# --serial (meta = 'serial'): --meta + body serial as CameraSerialNumber / BodySerialNumber; camera-tested 2026-12-11
+SERIAL_PIECES = ['tiff', 'serial', 'serial code', 'meta hook', 'meta fetch']
 # (option, screen, dial, meta[, bia]). Every combination m8patch.py has offered: 12 up to v0.6.0, 6 with --meta in v0.7.0
 ALL_BUILDS = ([(o, sc, dl, False) for o in ('raw-menu', 'dng') for sc in (None, 'info', 'profiles') for dl in (False, True)] +
               [('dng', sc, dl, True) for sc in (None, 'info', 'profiles') for dl in (False, True)] +
               [('dng', sc, 'iso', True) for sc in (None, 'info')] +         # v0.9.0: --dial-ev = EV + ISO pages
               [('dng', sc, 'red', True) for sc in (None, 'info')] +         # v0.10.0: the same in Leica red
-              [('dng', sc, dl, True, True) for sc in (None, 'info') for dl in (False, 'red')])   # v0.11.0: + --bia
+              [('dng', sc, dl, True, True) for sc in (None, 'info') for dl in (False, 'red')] +   # v0.11.0: + --bia
+              [('dng', sc, dl, 'serial', True) for sc in (None, 'info') for dl in (False, 'red')])   # v0.12.0: + --serial
 # Offered since 2026-11-06 (owner's decision): one base (raw-menu + dng + --meta), add-ons --info, --dial-ev.
 # --profiles is out until the picker is reworked (work in progress); raw-menu and dng without --meta too.
 # v0.9.0 (2026-11-06): --dial-ev is the EV + ISO version (pieces ev iso*; first click only opens the page).
@@ -950,7 +991,9 @@ ALL_BUILDS = ([(o, sc, dl, False) for o in ('raw-menu', 'dng') for sc in (None, 
 # and camera-tested 2026-12-05 as 4cefacf1 = dng --meta --info --dial-ev --red).
 # v0.11.0 (2026-12-11): the .BIA fix (--bia, issue #8) is part of every offered build, not an add-on
 # (owner's decision); 107ee469 = dng --meta --info --dial-ev --red --bia, flashed and camera-tested.
-BUILDS = [('dng', sc, dl, True, True) for sc in (None, 'info') for dl in (False, 'red')]
+# v0.12.0 (2026-12-11): the body serial number in the DNG (--serial) is part of every offered build too
+# (owner's decision); b84e42a3 = dng --meta --serial --info --dial-ev --red --bia, flashed and camera-tested.
+BUILDS = [('dng', sc, dl, 'serial', True) for sc in (None, 'info') for dl in (False, 'red')]
 # Flashed, camera-tested builds that were never offered: (option, screen, dial, meta, bia)
 TEST_BUILDS = []
 # piece -> (pieces, flashed build it was camera-tested in, date)
@@ -966,6 +1009,7 @@ TESTED_PIECES = {
              '4359b04b41dd81761730e79fde3b46a09044e908c55cdc56cd8d8add3288e905', '2026-11-05'),
     'dial red': (DIAL_RED_PIECES, '4cefacf137a8013c69d0400a1393d3667f369fdfa4e601ecb38dd3a55286376b', '2026-12-05'),
     'bia': (BIA_PIECES, '107ee4691e64b9b9f56efb9ef23b88f617975a991b80ca9b9adc4e289b75200e', '2026-12-11'),
+    'serial': (SERIAL_PIECES, 'b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed', '2026-12-11'),
 }
 # Pieces shipped without their own camera test by the owner's explicit decision: piece -> (pieces, the
 # camera-tested piece it changes, the only addresses allowed to differ from it, reason). Empty since
@@ -979,6 +1023,8 @@ OLD_NUMBERS = {4: ('dng', None, False), 8: ('dng', 'info', False), 10: ('raw-men
 
 
 META_PIECES = ['tiff', 'meta', 'meta code', 'meta hook', 'meta fetch']   # dng --meta: replaces dng's pieces
+# dng --meta --serial (2026-12-06, test build, not offered until camera-tested): --meta + the body serial
+# number as CameraSerialNumber / BodySerialNumber (serial, serial code replace meta, meta code)
 # dng --play (work in progress, not offered): --meta in PLAY's layout, files named .DNG (ext). Camera test
 # 2026-11-06: PLAY reads the file but can't develop our raw (lines / purple) -> FINDINGS "dng --play"
 PLAY_PIECES = ['tiff', 'play', 'play code', 'meta hook', 'meta fetch', 'ext']
@@ -987,12 +1033,13 @@ PLAY_PIECES = ['tiff', 'play', 'play code', 'meta hook', 'meta fetch', 'ext']
 def build_pieces(option, screen=None, dial=False, meta=False, bia=False):
     if meta and option != 'dng':
         raise SystemExit('--meta needs the dng option')
-    base = PLAY_PIECES if meta == 'play' else META_PIECES if meta else OPTION_PIECES[option]
+    base = (PLAY_PIECES if meta == 'play' else SERIAL_PIECES if meta == 'serial' else META_PIECES if meta
+            else OPTION_PIECES[option])
     return base + SCREEN_PIECES[screen] + (DIAL_RED_PIECES if dial == 'red' else DIAL_ISO_PIECES if dial == 'iso' else DIAL_WAKE_PIECES if dial == 'wake' else DIAL_PIECES if dial else []) + (BIA_PIECES if bia else [])
 
 
 def build_name(option, screen=None, dial=False, meta=False, bia=False):
-    return option + (' --play' if meta == 'play' else ' --meta' if meta else '') + \
+    return option + (' --play' if meta == 'play' else ' --meta --serial' if meta == 'serial' else ' --meta' if meta else '') + \
         (f' --{screen}' if screen else '') + (' --dial-ev --red' if dial == 'red' else ' --dial-ev --iso' if dial == 'iso' else ' --dial-ev --wake' if dial == 'wake' else ' --dial-ev' if dial else '') + (' --bia' if bia else '')
 
 
@@ -1067,6 +1114,14 @@ KNOWN_OUTPUTS = {  # stage builds whose emulator run passed (see FINDINGS)
         'dng --meta; m8_savetest, m8_combotest; not flashed; every piece camera-tested',
     'bd914f4db75ab311f852acae81088e8250fe6ed90a093c89567d96e20708122a':
         'dng --meta --dial-ev; m8_savetest, m8_combotest, m8_evtest; not flashed; every piece camera-tested',
+    '60f6edb68e75b9007ddc5a81cec0297b226375a1e7f70375807d6532c6c2b631':
+        'dng --meta --serial --info --dial-ev --red (test build 2026-12-06: body serial as CameraSerialNumber + '
+        'BodySerialNumber); m8_savetest 77/0 (--build ... --serial --info --dial-ev); differs from 4cefacf1 only '
+        'in ldimg + jpgipp; superseded by b84e42a3 (lacks the .BIA fix), never flashed',
+    'b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed':
+        'dng --meta --serial --info --dial-ev --red --bia (serial test build on v0.11.0, 2026-12-11); m8_savetest 77/0; '
+        'differs from 107ee469 only in ldimg + jpgipp; flashed and camera-tested 2026-12-11 '
+        '(Lightroom shows Make, Model and Serial Number)',
     '624448c6190de500028e4c583993cf9047c791504e5f9bc4c45a31b79af42af8':
         'dng --meta --info; m8_savetest, m8_combotest; not flashed; every piece camera-tested',
     '4382b20c1e36e8c1b0fba0a4871e4391154b789f584f23785924690adc86bbe7':
@@ -1240,7 +1295,7 @@ def show(base, new, names=()):
     pa, pb = pxa_of(base), pxa_of(new)
     words = sorted({(s & ~3) + k for s, e in changed_ranges(pa, pb) for k in range(0, e - (s & ~3), 4)})
     lo, hi = REGIONS['ldimg']
-    meta = 'meta' in names or 'play' in names
+    meta = 'meta' in names or 'play' in names or 'serial' in names
     tables = META_TABLES if meta else TABLES
     data = [o for o in words if tables <= PXA_BASE + o < hi]
     fill = [o for o in words if pb[o:o + 4] == UDF and not tables <= PXA_BASE + o < hi]
@@ -1260,7 +1315,8 @@ def show(base, new, names=()):
         print(f'  0x{META_TABLES:X}-0x{hi:X}: data -- {nslots} slots, template {tlen} bytes '
               f'(sha {hashlib.sha256(b[28 + 8 * nslots:used]).hexdigest()[:8]}, with MakerNote), '
               f'BlackLevel at template+{boff}, AsShotNeutral at template+{woff} from job+0x{wsrc:X}, '
-              + (f'IFD0 image at template+{struct.unpack_from("<H", b, 22)[0]}, ' if 'play' in names else '') +
+              + (f'IFD0 image at template+{struct.unpack_from("<H", b, 22)[0]}, ' if 'play' in names else '')
+              + (f'serial text at template+{struct.unpack_from("<H", b, 22)[0]}, ' if 'serial' in names else '') +
               f'{hi - META_TABLES - used} bytes padding/undefined fill')
     elif data:
         b = pb[TABLES - PXA_BASE:hi - PXA_BASE]
@@ -1286,6 +1342,10 @@ def main():
                  else f'old stage {stage} = {build_name(*OLD_NUMBERS[stage])}')
     else:
         dial, meta = '--dial-ev' in args, 'play' if '--play' in args else '--meta' in args
+        if '--serial' in args:
+            if meta is not True:
+                raise SystemExit('--serial needs --meta (not --play)')
+            meta = 'serial'
         for flag in ('--wake', '--iso', '--red'):
             if flag in args:
                 if not dial or dial is not True:
@@ -1293,7 +1353,7 @@ def main():
                 dial = flag[2:]
         bia = '--bia' in args
         screens = [a[2:] for a in args if a in ('--info', '--profiles')]
-        args = [a for a in args if a not in ('--dial-ev', '--wake', '--iso', '--red', '--meta', '--play', '--info', '--profiles', '--bia')]
+        args = [a for a in args if a not in ('--dial-ev', '--wake', '--iso', '--red', '--meta', '--serial', '--play', '--info', '--profiles', '--bia')]
         if len(screens) > 1 or len(args) != 3 or args[2] not in OPTION_PIECES:
             raise SystemExit(__doc__)
         screen = screens[0] if screens else None

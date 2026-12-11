@@ -27,6 +27,7 @@ by ISO gain, which the camera knows).
 Usage: python3 tools/m8_wrapdng.py in.RAW [out.DNG] [--black N (default 92, 0 = omit)] [-t template.bin]
        [--meta: as `dng --meta`, the Leica MakerNote + AsShotNeutral from the JPG's MakerNote]
        [--play: --meta in PLAY's layout (build_play_template), small RGB image from the JPG]
+       [--serial: with --meta, CameraSerialNumber + BodySerialNumber from the JPG's MakerNote 0x303]
 """
 import os, struct, sys, time
 
@@ -93,6 +94,16 @@ MAKER_FIELDS = [
     (0x330, LONG, 0x138, 4), (0x331, LONG, 0x13C, 4), (0x332, LONG, 0x140, 4), (0x333, LONG, 0x144, 4),
     (0x340, LONG, 0x18, 4)]
 NEUTRAL_S = 0xCC        # AsShotNeutral = the camera's neutral, S+0xCC (3 rationals 16384/x), if no word is 0
+# `--serial` (with --meta): the body serial number (S+0xC8, MakerNote 0x303) as text, the way the
+# camera's own DNG mode writes CameraSerialNumber (7 digits + NUL, 8 bytes); both tags share one value.
+SERIAL_TAGS = (50735, 42033)  # CameraSerialNumber (IFD0), BodySerialNumber (EXIF IFD)
+SERIAL_S, SERIAL_LEN = 0xC8, 8
+SERIAL_EMPTY = '\0' * (SERIAL_LEN - 1)  # template value: 8 NULs (an empty text) until filled
+
+
+def serial_text(number):
+    """The 8 bytes the camera writes for a body serial number: 7 digits + NUL, else 8 NULs."""
+    return b'%d\0' % number if 1_000_000 <= number <= 9_999_999 else bytes(SERIAL_LEN)
 
 
 def maker_blob():
@@ -129,13 +140,16 @@ def pack_value(typ, v):
     return struct.pack('<%d%s' % (len(v), FMT[typ]), *v)
 
 
-def build_template(black=BLACK, maker=False):
+def build_template(black=BLACK, maker=False, serial=False):
     """Return (template bytes, {slot name: (offset in template, length, type)}); maker=True adds
-    the Leica MakerNote to the EXIF IFD (slot 'MakerNote')."""
+    the Leica MakerNote to the EXIF IFD (slot 'MakerNote'); serial=True adds CameraSerialNumber
+    (IFD0) and BodySerialNumber (EXIF), both pointing at one value (slot 'Serial')."""
     shot = [(tag, typ, default) for tag, _, typ, default, _ in SHOT_FIELDS]
     exif = [(36864, UNDEF, b'0220')] + [e for e in shot if e[0] in EXIF_TAGS]   # ExifVersion + slots
     if maker:
         exif.append((37500, UNDEF, maker_blob()[0]))
+    if serial:
+        exif.append((SERIAL_TAGS[1], ASCII, SERIAL_EMPTY))
     ifd0 = [
         (254, LONG, 0),                                          # main image = raw
         (256, LONG, W), (257, LONG, H),
@@ -157,6 +171,7 @@ def build_template(black=BLACK, maker=False):
         (50733, LONG, 500), (50738, RATIONAL, [(0, 1)]),         # BayerGreenSplit, AntiAlias (none)
         (50778, SHORT, 17), (50779, SHORT, 21),
         *[e for e in shot if e[0] not in EXIF_TAGS],             # DateTime, AsShotNeutral slots
+        *([(SERIAL_TAGS[0], ASCII, SERIAL_EMPTY)] if serial else []),
     ]
     ifd0_len = 2 + 12 * len(ifd0) + 4
     exif_off = ifd0_len
@@ -173,11 +188,16 @@ def build_template(black=BLACK, maker=False):
             if len(raw) <= 4:
                 field = raw.ljust(4, b'\0')
                 where = len(out) + len(blob) + 8
+            elif tag in SERIAL_TAGS and 'Serial' in slots:       # second serial tag: same value
+                where = slots['Serial'][0]
+                field = struct.pack('<I', BASE + where)
             else:
                 where = data_off + len(data)
                 field = struct.pack('<I', BASE + where)
                 data.extend(raw + b'\0' * (len(raw) & 1))       # keep word alignment
-            if tag in SLOT_TAGS:
+            if tag in SERIAL_TAGS:
+                slots['Serial'] = (where, len(raw), typ)
+            elif tag in SLOT_TAGS:
                 name, _ = SLOT_TAGS[tag]
                 slots[name] = (where, len(raw), typ)
             elif tag == 50714:                                  # per-ISO black level (computed)
@@ -360,6 +380,27 @@ def fill_maker(template, slots, maker):
     return bytes(t)
 
 
+def fill_serial(template, slots, number):
+    """Template with the serial text the camera writes for this body serial number."""
+    t = bytearray(template)
+    off, n, _ = slots['Serial']
+    t[off:off + n] = serial_text(number)
+    return bytes(t)
+
+
+def tiff_serial(t):
+    """(CameraSerialNumber, BodySerialNumber) texts of a little-endian TIFF/DNG (None if absent)."""
+    def entries(off):
+        return [struct.unpack_from('<HHII', t, off + 2 + 12 * k) for k in range(struct.unpack_from('<H', t, off)[0])]
+    def text(ents, tag):
+        for g, typ, cnt, val in ents:
+            if g == tag and typ == ASCII:
+                return bytes(t[val:val + cnt] if cnt > 4 else struct.pack('<I', val)[:cnt])
+    ifd0 = entries(struct.unpack_from('<I', t, 4)[0])
+    exif = [v for g, _, _, v in ifd0 if g == 34665]
+    return text(ifd0, SERIAL_TAGS[0]), (text(entries(exif[0]), SERIAL_TAGS[1]) if exif else None)
+
+
 def jpg_tiff(path):
     """The TIFF data of a JPG's Exif APP1, or None."""
     d = open(path, 'rb').read()
@@ -407,19 +448,25 @@ def main():
         i = args.index('-t'); tpl_out = args[i + 1]; del args[i:i + 2]
     play = '--play' in args
     meta = '--meta' in args or play
-    args = [a for a in args if a not in ('--meta', '--play')]
+    serial = '--serial' in args
+    if serial and (not meta or play):
+        raise SystemExit('--serial needs --meta (not --play)')
+    args = [a for a in args if a not in ('--meta', '--play', '--serial')]
     if not args:
         raise SystemExit(__doc__)
     src = args[0]
     dst = args[1] if len(args) > 1 else os.path.splitext(src)[0] + '.DNG'
     raw = open(src, 'rb').read()
-    template, slots = build_play_template(black) if play else build_template(black, maker=meta)
+    template, slots = build_play_template(black) if play else build_template(black, maker=meta, serial=serial)
     jpg = os.path.splitext(src)[0] + '.JPG'
     shot = jpg_shot(jpg) if os.path.exists(jpg) else {}
     if meta:
         if not os.path.exists(jpg):
             raise SystemExit('--meta needs the same-stem .JPG (MakerNote values)')
-        template = fill_maker(template, slots, tiff_maker(jpg_tiff(jpg)))
+        maker = tiff_maker(jpg_tiff(jpg))
+        template = fill_maker(template, slots, maker)
+        if serial:
+            template = fill_serial(template, slots, struct.unpack('<I', maker[0x303][1])[0])
     if 'DateTime' not in shot:   # no JPG: RAW mtime stands in for the camera clock
         when = time.strftime('%Y:%m:%d %H:%M:%S', time.localtime(os.path.getmtime(src)))
         shot.update(DateTime=when, DateTimeOriginal=when, DateTimeDigitized=when)

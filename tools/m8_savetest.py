@@ -30,7 +30,7 @@ writes by the header block (0x3CE48-0x3CF20) same addresses as the flashed build
 trace identical to the flashed build, only the type-0 path reaches the header block,
 settings loader/menu unchanged (m8_emutest), declared-regions diff (m8_dngpatch).
 
-Usage:  work/venv/bin/python tools/m8_savetest.py [--build raw-menu|dng [--meta] [--info|--profiles] [--dial-ev]]
+Usage:  work/venv/bin/python tools/m8_savetest.py [--build raw-menu|dng [--meta [--serial]] [--info|--profiles] [--dial-ev [--red]] [--bia]]
                                                   [--stage N] [--quick] [-v]
         (default: the 4 offered builds, dng --meta [--info] [--dial-ev], + the diagnostic builds 1, 2,
         3, 5 (canary, idle, dump, .DNG names); --build: any build, also earlier ones;
@@ -71,6 +71,7 @@ NEW_CODE = (0x28AB0, dp.TABLES)
 META_CODE = dp.REGIONS['jpgipp']
 META_LITERAL = META_CODE[0] + dp.META_CODE.index(struct.pack('<I', dp.META_TABLES))   # meta_hook's `ldr r8, =TABLES`
 PLAY_LITERAL = META_CODE[0] + dp.PLAY_CODE.index(struct.pack('<I', dp.META_TABLES))   # the same in --play's code
+SERIAL_LITERAL = META_CODE[0] + dp.SERIAL_CODE.index(struct.pack('<I', dp.META_TABLES))   # and in --serial's
 TRAIL_OFF = HDR + (ROWS - 1) * ROW_BYTES     # file offset of the trailing sensor row (IFD0)
 DMA_BUF, DMA_PARITY = 0x026F44E0, 0x3E080   # CPU view of the DMA target (phys 0xA26F44E0)
 PHYS = 0xA0000000                            # SDRAM physical base; CPU address = phys - PHYS
@@ -310,19 +311,23 @@ def expected(pieces, raw, e, iso=None):
         out[TRAIL_OFF:TRAIL_OFF + len(dump)] = dump
     if 'tiff' in pieces:
         play = 'play' in pieces
-        t, slots = dp.play_template() if play else dp.meta_template() if 'meta' in pieces else dp.template()
+        serial = 'serial' in pieces
+        t, slots = (dp.play_template() if play else dp.serial_template() if serial
+                    else dp.meta_template() if 'meta' in pieces else dp.template())
         shot = {k: v for k, v in SHOT.items() if k in dict(
             (n, 1) for n, *_ in dp.slot_table())}
         if iso is not None:
             shot['ISO'] = iso
         shot['BlackLevel'] = wd.black_for_iso(shot['ISO'])
-        if 'meta' in pieces or play:                      # MakerNote + AsShotNeutral from the JPG's values
+        if 'meta' in pieces or play or serial:            # MakerNote + AsShotNeutral from the JPG's values
             t = wd.fill_maker(t, slots, MAKER)
+        if serial:                                        # serial text from the JPG's MakerNote 0x303
+            t = wd.fill_serial(t, slots, struct.unpack('<I', MAKER[0x303][1])[0])
         out = bytearray(wd.wrap(raw, t, slots, shot))
         if play:                                          # IFD0 image: sampled from the review image
             off, n, _ = slots['Thumbnail']
             out[TRAIL_OFF + off:TRAIL_OFF + off + n] = wd.thumbnail(REVIEW_IMG)
-        elif 'meta' in pieces:                            # job+0..0x280 behind the template
+        elif 'meta' in pieces or serial:                  # job+0..0x280 behind the template
             out[TRAIL_OFF + dp.DUMP_AT:TRAIL_OFF + dp.DUMP_AT + dp.DUMP_LEN] = e.read(JOB, dp.DUMP_LEN)
     return bytes(out)
 
@@ -421,15 +426,16 @@ def main():
     if '--build' in sys.argv:
         i = sys.argv.index('--build') + 1
         flags = []
-        while i < len(sys.argv) and sys.argv[i] in ('raw-menu', 'dng', '--meta', '--play', '--info', '--profiles', '--dial-ev'):
+        while i < len(sys.argv) and sys.argv[i] in ('raw-menu', 'dng', '--meta', '--serial', '--play', '--info', '--profiles', '--dial-ev', '--red', '--bia'):
             flags.append(sys.argv[i])
             i += 1
         option = [f for f in flags if not f.startswith('--')]
         screen = [f[2:] for f in flags if f in ('--info', '--profiles')]
         if len(option) != 1 or len(screen) > 1:
             raise SystemExit(__doc__)
-        b = (option[0], screen[0] if screen else None, '--dial-ev' in flags,
-             'play' if '--play' in flags else '--meta' in flags)
+        dial = ('red' if '--red' in flags else True) if '--dial-ev' in flags else False
+        b = (option[0], screen[0] if screen else None, dial,
+             'play' if '--play' in flags else 'serial' if '--serial' in flags else '--meta' in flags, '--bia' in flags)
         targets = [(dp.build_name(*b), dp.build_pieces(*b), 'build ' + dp.build_name(*b))]
     R = et.Results(verbose)
     stock_upd = open(os.path.join(ROOT, 'firmware/stock/m8-2_014.upd'), 'rb').read()
@@ -479,7 +485,8 @@ def main():
             (m8_asm.assemble(os.path.join(ROOT, 'tools/asm/m8_header.s')) == dp.HEADER_TIFF,
              m8_asm.assemble(os.path.join(ROOT, 'tools/asm/m8_dnghook.s')) == dp.HOOK_CODE,
              m8_asm.assemble(os.path.join(ROOT, 'tools/asm/m8_dngmeta.s')) == dp.META_CODE,
-             m8_asm.assemble(os.path.join(ROOT, 'tools/asm/m8_dngplay.s')) == dp.PLAY_CODE), (True,) * 4)
+             m8_asm.assemble(os.path.join(ROOT, 'tools/asm/m8_dngplay.s')) == dp.PLAY_CODE,
+             m8_asm.assemble(os.path.join(ROOT, 'tools/asm/m8_dngserial.s')) == dp.SERIAL_CODE), (True,) * 5)
     R.check('branches/pointers into the new code (flashed build)',
             [hex(a) for a in branches_into(flashed, *NEW_CODE)], ['0x2dd48'])
     bia_ref = save(flashed, raws[samples[0]], 'eager', bia=True)
@@ -487,15 +494,17 @@ def main():
     for b, pieces, title in targets:
         pxa = builds[b]
         play = 'play' in pieces
-        meta = 'meta' in pieces or play
+        serial = 'serial' in pieces
+        meta = 'meta' in pieces or play or serial
         hooked = 'hook' in pieces or meta
-        tpl = dp.play_template() if play else dp.meta_template() if meta else dp.template()
+        tpl = dp.play_template() if play else dp.serial_template() if serial else dp.meta_template() if meta else dp.template()
+        literal = PLAY_LITERAL if play else SERIAL_LITERAL if serial else META_LITERAL
         print(title)
         R.check(f'{b} branches/pointers into the header block',
                 [hex(a) for a in branches_into(pxa, *HEADER)], ['0x3cd58'])
         R.check(f'{b} branches/pointers into the new code',
                 [hex(a) for a in branches_into(pxa, *NEW_CODE)],
-                sorted(['0x2dd48'] + ['0x3c6a8'] * (hooked and not meta) + [hex(PLAY_LITERAL if play else META_LITERAL)] * meta))
+                sorted(['0x2dd48'] + ['0x3c6a8'] * (hooked and not meta) + [hex(literal)] * meta))
         R.check(f'{b} branches/pointers into writejpgipp',
                 [hex(a) for a in branches_into(pxa, *META_CODE)], ['0x2db8c'] + ['0x3c6a8', '0x3cb98'] * meta)
         ext = b'DNG' if 'ext' in pieces else b'RAW'
@@ -524,7 +533,10 @@ def main():
                     if 'tiff' in pieces:
                         t = wd.check(out, raw)
                         R.check(f'{b} DNG structure check (m8_wrapdng.check): IFD0 tags', t,
-                                struct.unpack_from('<H', tpl[0])[0] if play else 35)
+                                struct.unpack_from('<H', tpl[0])[0] if play else 36 if serial else 35)
+                    if serial:
+                        R.check(f'{b} DNG CameraSerialNumber, BodySerialNumber == JPG MakerNote 0x303 as text',
+                                wd.tiff_serial(out), (wd.serial_text(struct.unpack('<I', MAKER[0x303][1])[0]),) * 2)
                     if meta:
                         R.check(f'{b} DNG MakerNote == the JPG\'s (18 tags, type and value)',
                                 wd.tiff_maker(out) == MAKER and len(MAKER) == 18, True)
@@ -591,6 +603,18 @@ def main():
                 got = list(struct.unpack('<6I', e.read(trail_dest(165) + woff, 24)))
                 R.check(f'{b} AsShotNeutral, {label}: ' + ('camera neutral' if camera else 'daylight'),
                         (kept, got), (True, words if camera else day))
+        # serial text (--serial): 7 digits + NUL only for 1,000,000..9,999,999; otherwise 8 NULs stay
+        if serial:
+            soff = tpl[1]['Serial'][0]
+            dst = trail_dest(165)
+            for number in (struct.unpack('<I', MAKER[0x303][1])[0], 0, 1, 999_999, 1_000_000, 1_234_567,
+                           9_999_999, 10_000_000, 0x7FFFFFFF, 0xFFFFFFFF):
+                m = dict(MAKER)
+                m[0x303] = (MAKER[0x303][0], struct.pack('<I', number))
+                e, kept = run_hook(pxa, 7 * ROW_BYTES, 165, maker=m, entry=entry)
+                R.check(f'{b} serial {number}: regs kept, text, writes inside the trailing row/stack',
+                        (kept, e.read(dst + soff, wd.SERIAL_LEN), outside(e.new_writes, dst, dst + ROW_BYTES)),
+                        (True, wd.serial_text(number), []))
         # IFD0 image (--play): every 8th pixel / row of review buffer [job+0x26C], only if its review-done
         # byte is set and the index is a buffer (0..9); otherwise nothing is written there (stays black)
         if play:

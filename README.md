@@ -1,8 +1,9 @@
 # leica-m8-firmware
 
-> **Current version: [v0.11.0](https://github.com/gasdevmco/leica-m8-firmware/releases/tag/v0.11.0).**
-> It fixes a hang after long exposures ([#8](https://github.com/gasdevmco/leica-m8-firmware/issues/8)).
-> `--info --dial-ev` (`107ee469…`) was flashed and tested on the author's camera on 2026-12-11.
+> **Current version: [v0.12.0](https://github.com/gasdevmco/leica-m8-firmware/releases/tag/v0.12.0).**
+> The DNG now carries the body serial number. v0.11.0 fixed a hang after long exposures
+> ([#8](https://github.com/gasdevmco/leica-m8-firmware/issues/8)). `--info --dial-ev` (`b84e42a3…`) was flashed
+> and tested on the author's camera on 2026-12-11.
 > Open questions are listed under [Known limitations](#known-limitations).
 > Forks are welcome under the [license](#license). Never add Leica firmware files to a fork.
 
@@ -91,7 +92,9 @@ then produces:
     the file falls back to a daylight balance, so it always opens;
   - **the Leica MakerNote**, the same 18 entries as in the JPG: body serial, lens code, the light
     meter's readings, and so on. The lens code is only set when the body identified the lens (a
-    6-bit coded lens with lens detection on).
+    6-bit coded lens with lens detection on);
+  - **the body serial number** as the standard EXIF and DNG serial-number tags (BodySerialNumber,
+    CameraSerialNumber), so Lightroom shows it as Serial Number. Leica's own DNG mode writes the second one.
 
 Lightroom opens the `.RAW` file as is; for other software, rename the extension to `.DNG`. The
 image data is the camera's own 14-bit RAW, untouched, so [m8raw2dng2](https://github.com/botrx555/m8raw2dng2)
@@ -189,8 +192,8 @@ python3 m8patch.py ~/Downloads/m8-2_014.upd --info --dial-ev     # with both add
 
 ### Builds
 
-Each build is made of pieces: the RAW patch with the DNG writer and the `.BIA` fix (always), Camera stats
-and the dial.
+Each build is made of pieces: the RAW patch with the DNG writer (with the serial number) and the `.BIA` fix
+(always), Camera stats and the dial.
 **Every piece has been tested on a camera.** The pieces live in separate parts of the firmware and
 don't touch each other, so a build contains each piece's code byte for byte as it was tested;
 `tools/m8_combotest.py` checks this for all four builds, and the emulator tests run each of them.
@@ -198,15 +201,15 @@ Builds marked *exact* were also flashed as that exact file.
 
 | Build (2.014) | SHA-256 | On a camera |
 |---|---|---|
-| the build | `ec0db58753244d3e4d0f1bcbb22dce036a0e1827f6c3eb981ee734926ea875d0` | pieces |
-| + `--info` | `3eaa14d65ce6f0020ca4204010c329423b23589a55a9de42700f01a67d96088d` | pieces |
-| + `--dial-ev` | `a8d619ab2aab4d81ca9096fc0d0e93b05ea9823cb06f2db453e5781accc43e60` | pieces |
-| + `--info --dial-ev` | `107ee4691e64b9b9f56efb9ef23b88f617975a991b80ca9b9adc4e289b75200e` | exact (2026-12-11) |
+| the build | `cde20bdb5545db8ed57a423026cebfe9bfe4f93beca70cdcec02f7deb642d75f` | pieces |
+| + `--info` | `a13c79b5b4a884849325296cdfa181a1336746699a8025cef73217fe49343890` | pieces |
+| + `--dial-ev` | `e3e8d213bc27a1d089bed2f3e18b68133d31d4ee0554b5a5e45d569f383d4591` | pieces |
+| + `--info --dial-ev` | `b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed` | exact (2026-12-11) |
 
 *Pieces*: each piece was flashed and tested on a camera inside an earlier build: the DNG writer
-with white balance in `4359b04b…` (2026-11-05/06), Camera stats in `32e6854e…` (2026-10-23), the
+with white balance in `4359b04b…` (2026-11-05/06) and with the serial number in `b84e42a3…` (2026-12-11), Camera stats in `32e6854e…` (2026-10-23), the
 dial (EV + ISO) in `796ecbc6…` (2026-11-06), its Leica-red colour in `4cefacf1…` (2026-12-05) and the
-`.BIA` fix in `107ee469…` (2026-12-11), see [CHANGELOG](CHANGELOG.md). `107ee469…` (`--info --dial-ev`)
+`.BIA` fix in `107ee469…` (2026-12-11), see [CHANGELOG](CHANGELOG.md). `b84e42a3…` (`--info --dial-ev`)
 is the build on the author's camera.
 If you flash one of these builds, please report how it went
 (add-ons, SHA-256) in an issue.
@@ -287,7 +290,7 @@ camera to Leica for service, reflash stock.
 - **`--dial-ev`:** the values show on the rear screen only, not in the viewfinder (Leica's own,
   unfinished version of this feature would have used the viewfinder display, but the body controller
   never enables it). The page always opens on exposure compensation.
-- **Of the four v0.11.0 builds only `--info --dial-ev` (`107ee469…`) has been flashed as that exact
+- **Of the four v0.12.0 builds only `--info --dial-ev` (`b84e42a3…`) has been flashed as that exact
   file** (2026-12-11). The other three are made of the same camera-tested pieces (see [Builds](#builds)).
 
 ## Work in progress: picture profiles
@@ -328,11 +331,13 @@ analysis with Capstone and Ghidra, then checked in an emulator and on the camera
      (same number of instructions, in place);
   2. adds a `bl` in the RAW writer's last-block branch to a small routine. The routine sits where the
      unused `writejpgipp` debug command used to be; its tables sit in the unused `ldimg` command.
-  3. The routine copies a 1,192-byte DNG tag block (with the Leica MakerNote laid out as the JPG's)
+  3. The routine copies a 1,224-byte DNG tag block (with the Leica MakerNote laid out as the JPG's)
      into the trailing row and fills the per-shot values from the shot's metadata, which the camera
      already holds for the JPG. The white balance is copied only when it has the form the image
      processor gives it.
-  4. One more branch in the file-save routine makes the RAW ask the image processor for the white
+  4. A short step after the white balance writes the body serial number (which the camera keeps
+     for the MakerNote) as 7 digits into the serial-number tags; any other value leaves them empty.
+  5. One more branch in the file-save routine makes the RAW ask the image processor for the white
      balance (and the review image) before its data, as a DNG does in stock DNG+JPG mode.
 
   The pixels are never touched or copied, and the file size and write path stay as in stock RAW

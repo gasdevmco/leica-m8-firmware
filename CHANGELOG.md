@@ -3,6 +3,23 @@
 Versions of this project (not Leica firmware versions). Every build is for Leica M8 firmware **2.014**.
 Hashes are the SHA-256 of the file `m8patch.py` writes; if yours differs, don't flash it.
 
+## v0.12.0 — 2026-12-11
+
+- **The DNG carries the body serial number** in the standard tags BodySerialNumber (EXIF) and
+  CameraSerialNumber (DNG), as Leica's own DNG mode writes the latter. Lightroom shows Make, Model and
+  Serial Number. Before, the serial was only inside the Leica MakerNote, which most software doesn't read.
+- Part of every build, not an add-on. `--info --dial-ev` (`b84e42a3…`) was flashed and camera-tested on
+  2026-12-11; the other three builds are made of camera-tested pieces. Only the DNG writer changed.
+- Developers: `tools/asm/m8_dngserial.s` (the `--meta` code + a `serial` step), pieces `serial`,
+  `serial code` (`m8_dngpatch … --meta --serial`), `m8_wrapdng.py --meta --serial`, savetest serial cases.
+
+| Build | SHA-256 | On a camera |
+|---|---|---|
+| the build | `cde20bdb5545db8ed57a423026cebfe9bfe4f93beca70cdcec02f7deb642d75f` | pieces |
+| + `--info` | `a13c79b5b4a884849325296cdfa181a1336746699a8025cef73217fe49343890` | pieces |
+| + `--dial-ev` | `e3e8d213bc27a1d089bed2f3e18b68133d31d4ee0554b5a5e45d569f383d4591` | pieces |
+| + `--info --dial-ev` | `b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed` | exact file (2026-12-11) |
+
 ## v0.11.0 — 2026-12-11
 
 - **Fixes a hang after long exposures ([#8](https://github.com/gasdevmco/leica-m8-firmware/issues/8)).**

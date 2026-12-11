@@ -50,7 +50,7 @@ def main():
     for p, (names, base_p, allowed, why) in d.WAIVED_PIECES.items():
         PIECES[p] = sorted(d.regions_of(names))
     res.check('4 builds, the same in m8patch.TESTED', (len(d.BUILDS), sorted(d.BUILDS, key=str) == sorted(
-        [('dng', sc, dl, True, True) for (_, sc, dl) in m8patch.TESTED], key=str)), (4, True))
+        [('dng', sc, dl, 'serial', True) for (_, sc, dl) in m8patch.TESTED], key=str)), (4, True))
     for option, screen, dial, meta, bia in d.BUILDS:
         name = d.build_name(option, screen, dial, meta, bia)
         _, out, status = m8patch.build(stock, screen, dial)
@@ -58,7 +58,7 @@ def main():
         res.check(f'{name}: SHA-256 as in TESTED', hashlib.sha256(out).hexdigest(), want)
         res.check(f'{name}: == m8_dngpatch.build_file', out == d.build_file(stock, option, screen, dial, meta, bia)[1],
                   True)
-        pieces = (['meta'] if meta else ['dng'] if option == 'dng' else []) + ([screen] if screen else []) + \
+        pieces = (['serial'] if meta == 'serial' else ['meta'] if meta else ['dng'] if option == 'dng' else []) + ([screen] if screen else []) + \
             (['dial red'] if dial == 'red' else ['dial iso'] if dial == 'iso' else ['dial'] if dial else []) + \
             (['bia'] if bia else [])
         regions = [r for p in pieces for r in PIECES[p]]

@@ -1,8 +1,8 @@
 # Leica M8 firmware project
 
 **Project reopened 2026-12-01 (closed 2026-11-08 when the owner sold the camera); camera back 2026-12-05.
-v0.11.0 `--info --dial-ev` (`107ee469…`, adds the `.BIA` PLAY fix, issue #8) flashed and camera-tested
-2026-12-11. Last camera-tested release v0.11.0.**
+v0.11.0 (`.BIA` PLAY fix, issue #8) and v0.12.0 (body serial in the DNG) released 2026-12-11; v0.12.0
+`--info --dial-ev` (`b84e42a3…`) flashed and camera-tested that day. Last camera-tested release v0.12.0.**
 
 Personal reverse-engineering project on the author's own Leica M8 (running patched 2.014).
 Goal 1: make the service-mode "JPG fine+RAW" (14-bit) setting persist — DONE, patched 2.014 flashed and
@@ -26,14 +26,16 @@ is. `.DNG` names (old stage 5) broke in-camera review, so the files stay `.RAW`.
   (`4359b04b…`, WB + MakerNote == the JPG; `TESTED_PIECES['meta']`; .BIA long exposure 2026-11-06).
 **Offered builds (owner's decision 2026-11-06): one base = `dng --meta` (RAW menu + DNG + WB/MakerNote),
 add-ons `--info`, `--dial-ev` → 4 builds (`m8_dngpatch.BUILDS`). Since v0.11.0 every build also has `--bia`
-(PLAY skips `.BIA` like `.RAW`; pieces in `bufstat` 0x2A488 + 5 call sites; camera-tested 2026-12-11).** `raw-menu`, `dng` without `--meta` and
+(PLAY skips `.BIA` like `.RAW`; pieces in `bufstat` 0x2A488 + 5 call sites; camera-tested 2026-12-11), and since
+v0.12.0 `--serial` (meta = 'serial': body serial in CameraSerialNumber/BodySerialNumber; camera-tested 2026-12-11).
+Never put the owner's real body serial in repo text (public).** `raw-menu`, `dng` without `--meta` and
 `--profiles` are no longer offered (the picker is a work in progress: owner doesn't like how it works);
 they stay buildable for history (`ALL_BUILDS`, 18 earlier combinations). **RAW-only / PLAY of our DNG
 (`dng --play`, `352964b7…`) = work in progress**: flashed 2026-11-06, PLAY drew lines / a purple image,
 rolled back (owner: our original approach works; FINDINGS "`dng --play` test build"). **Owner's decision 2026-11-02:
 a build may ship when every piece is camera-tested**, pieces byte-identical to those builds and regions disjoint (`tools/m8_combotest.py`).
-A new or changed piece needs its own camera test. **Author's camera: `m8patch.py --info --dial-ev` (v0.11.0) = `dng --meta --info --dial-ev --red --bia`
-(`107ee469…`, since 2026-12-11, camera-tested); roll back to v0.10.0's `--info --dial-ev` (`4cefacf1…`).**
+A new or changed piece needs its own camera test. **Author's camera: `m8patch.py --info --dial-ev` (v0.12.0) = `dng --meta --serial --info --dial-ev --red --bia`
+(`b84e42a3…`, since 2026-12-11, camera-tested); roll back to v0.11.0's `--info --dial-ev` (`107ee469…`).**
 `--dial-ev` = EV + ISO pages since v0.9.0 (piece `dial iso`; first click only opens, UP/DOWN switch pages).
 Since v0.10.0 the offered `--dial-ev` is `--dial-ev --red` (Leica-red highlight; 4 words differ from `dial iso`);
 shipped 2026-11-07 under the owner's waiver, camera-tested 2026-12-05 (`TESTED_PIECES['dial red']`; `WAIVED_PIECES` empty).
