@@ -222,15 +222,15 @@ def main():
               (ir.symbols() == iso_sym, m8_asm.assemble(RED_SRC) == d.EV_RED_CODE,
                m8_asm.assemble(ISO_SRC) == d.EV_ISO_CODE), (True, True, True))
     ir.SRC = SRC
-    for option, screen, dial0, meta in d.BUILDS:
+    for option, screen, dial0, meta, bia in d.BUILDS:
       if not dial0:
           continue
       for dial in (True, 'wake', 'iso', 'red'):
         lohi, vreg, vt_open, timer_entry = variant[dial]
         region = SCREEN_REGION[screen]
-        n, base_n = d.build_name(option, screen, dial, meta), d.build_name(option, screen, False, meta)
-        _, sn = d.build_file(stock, option, screen, dial, meta)
-        _, sb = d.build_file(stock, option, screen, False, meta)
+        n, base_n = d.build_name(option, screen, dial, meta, bia), d.build_name(option, screen, False, meta, bia)
+        _, sn = d.build_file(stock, option, screen, dial, meta, bia)
+        _, sb = d.build_file(stock, option, screen, False, meta, bia)
         pn, pb = d.pxa_of(sn), d.pxa_of(sb)
         pxas[option, screen, dial] = pn
         pos, size = d.find_lump(sn, b'PXA')

@@ -38,7 +38,7 @@ def main():
     stock = open(os.path.join(ROOT, 'firmware/stock/m8-2_014.upd'), 'rb').read()
     option1 = d.flashed_file(stock)
     refs, PIECES = {}, {}
-    known = {hashlib.sha256(d.build_file(stock, *b)[1]).hexdigest(): b for b in d.ALL_BUILDS}
+    known = {hashlib.sha256(d.build_file(stock, *b)[1]).hexdigest(): b for b in d.ALL_BUILDS + d.TEST_BUILDS}
     for p, (names, sha, date) in d.TESTED_PIECES.items():
         if not names:
             continue
@@ -50,16 +50,17 @@ def main():
     for p, (names, base_p, allowed, why) in d.WAIVED_PIECES.items():
         PIECES[p] = sorted(d.regions_of(names))
     res.check('4 builds, the same in m8patch.TESTED', (len(d.BUILDS), sorted(d.BUILDS, key=str) == sorted(
-        [('dng', sc, dl, True) for (_, sc, dl) in m8patch.TESTED], key=str)), (4, True))
-    for option, screen, dial, meta in d.BUILDS:
-        name = d.build_name(option, screen, dial, meta)
+        [('dng', sc, dl, True, True) for (_, sc, dl) in m8patch.TESTED], key=str)), (4, True))
+    for option, screen, dial, meta, bia in d.BUILDS:
+        name = d.build_name(option, screen, dial, meta, bia)
         _, out, status = m8patch.build(stock, screen, dial)
         want = m8patch.TESTED['2.014', screen, dial][0]
         res.check(f'{name}: SHA-256 as in TESTED', hashlib.sha256(out).hexdigest(), want)
-        res.check(f'{name}: == m8_dngpatch.build_file', out == d.build_file(stock, option, screen, dial, meta)[1],
+        res.check(f'{name}: == m8_dngpatch.build_file', out == d.build_file(stock, option, screen, dial, meta, bia)[1],
                   True)
         pieces = (['meta'] if meta else ['dng'] if option == 'dng' else []) + ([screen] if screen else []) + \
-            (['dial red'] if dial == 'red' else ['dial iso'] if dial == 'iso' else ['dial'] if dial else [])
+            (['dial red'] if dial == 'red' else ['dial iso'] if dial == 'iso' else ['dial'] if dial else []) + \
+            (['bia'] if bia else [])
         regions = [r for p in pieces for r in PIECES[p]]
         res.check(f'{name}: pieces\' regions disjoint', len(regions), len(set(regions)))
         spans = [d.REGIONS[r] for r in regions]

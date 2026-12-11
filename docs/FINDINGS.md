@@ -575,6 +575,64 @@ Question: can PLAY show our 14-bit file (named `.DNG`) when no JPG is written?
 
 ## `.BIA` in PLAY: Leica's bug (owner report + static, 2026-12-05)
 
+- **Bug, 2026-12-11 (issue #8; fixed in v0.11.0, see `--bia` below): the camera hung after the `.BIA` screen.**
+  Owner's steps on v0.10.0 (`4cefacf1…`), JPG fine+RAW:
+  1. Take a long exposure that writes a `.BIA`.
+  2. Press PLAY after the card light is off. The screen shows only `L….BIA`.
+  3. Press any key. The camera stops responding.
+  4. The power switch turns it off, but it won't switch on again.
+  5. A battery pull recovers it, and PLAY then shows the JPG.
+  DNG+JPG fine (no `.BIA`) works. Probably the same bug as issue #7 (a tester's on-camera message
+  about not reading a `.BIA`). The text below (2026-12-05) explains only the name screen, not the hang.
+- **Fix under test: `--bia` (2026-12-11, static + emulator, not flashed).** PLAY treats a `.BIA` as a `.RAW`.
+  - Files written while the camera is on enter the playback list through 0x3A410 → 0x383D8, whatever
+    their type. `.RAW` and `.BIA` entries are stored the same way.
+  - In PLAY, only five places treat `.RAW` specially. Each is `ldr r1, ="RAW"; bl 0x884A4` (ends-with,
+    returns 0/1):
+    - the four list walkers: 0x38AAC, 0x38C00, 0x38D5C, 0x38EE8;
+    - the image counter 0x697FC, at 0x69930.
+    Every other check is positive (`JPG` / `DNG`: loader 0x46354, 0x46110, 0x412AC, 0x47634, 0x4B9C4,
+    0x4BB8C). The loader doesn't read the file: any other name takes its "can't show" path and
+    releases the shared file buffer.
+  - The only other `"RAW"` load is the store routine's literal (0x3CCE0, `ext`). The USB/PTP handle
+    parser 0x6AE10 (`\RAMDISK\M8__`, list [0xD4224]) has its own check (strcmp 0xB8E70); for a `.BIA` it
+    prints "Invalid extension" and returns 0. That isn't PLAY, so it's left as stock.
+  - Pieces: `bia skip` puts `skip_raw` (tools/asm/m8_biaskip.s, 56 bytes, sha `a8cdad19…`) over the
+    unused debug command `bufstat` (0x2A488-0x2A75C, stub at its entry, rest udf). `bia walk 1-4` and
+    `bia count` change each `bl 0x884A4` to `bl 0x2A490`. `skip_raw` returns 0x884A4's answer for
+    "RAW", or else its answer for "BIA" (0xD7CD8). It writes only 8 bytes of stack and calls only 0x884A4.
+  - Result: a `.BIA` takes exactly the paths a `.RAW` takes; every JPG fine+RAW shot already runs
+    those paths. The cause of the hang itself isn't traced. The fix removes its trigger (PLAY on a
+    `.BIA`), and the camera test shows whether that is enough.
+  - Checks:
+    - skip_raw run on Leica's 0x884A4 in Unicorn: `.RAW` / `.BIA` / `BIA` → 1; `.JPG`, `.DNG`, `.RA`,
+      `.BIAX`, `""` → 0; r4-r11 and sp kept; no writes outside its stack.
+    - Nothing branches into `bufstat` except itself.
+    - m8_combotest 51/0.
+  - Test build `dng --meta --info --dial-ev --red --bia` = `107ee469…` (build/test-bia/). It differs
+    from the flashed `4cefacf1` only in `bufstat` and the five words. Camera test: repeat the issue #8
+    steps. PLAY should show the JPG, and stepping back and forth should never show the `.BIA`.
+    Also check normal JPG fine+RAW shots in PLAY, delete, and the picture count.
+  - **First camera test 2026-12-11 was invalid:** the v0.10.0 file had been flashed by mistake instead of
+    `107ee469…`, so the result (same bug) says nothing about `--bia`.
+  - **Camera-tested 2026-12-11 (`107ee469…`, the right file): fixed.** Long exposure in JPG fine+RAW,
+    then PLAY: it shows the JPG, the camera keeps responding, and it powers off and on normally.
+    The hang came only from PLAY being on the `.BIA`; with that gone, it doesn't occur.
+    `TESTED_PIECES['bia']`. Part of every offered build since v0.11.0 (owner's decision 2026-12-11).
+  - **Emulator check of the playback list (2026-12-11):** Leica's real list code is run in Unicorn
+    with the camera's write order (`.BIA` 09:47:42, `.RAW` :48, JPG :52):
+    - Steps: constructor 0x3A494; add at open 0x387B0; complete at close 0x3884C; then `last` 0x38C38,
+      as the app's 0x2711 handler (0x43C2C) does after every file. Entries live at
+      0x2421A60 + i × 0xA4: name string at +0 (inline buffer at +0xC), size at +0x8C (0 = incomplete),
+      parent folder index at +0x94, type at +0x98 (2 = folder, 3 = file).
+    - `last` keeps the **first** entry with the highest number (folder, file), so a `.BIA` written
+      before its JPG wins.
+    - v0.10.0: the cursor ends on `L1032733.BIA`, which reproduces the bug.
+    - `--bia`: the cursor ends on `L1032733.JPG`; it shows the previous shot until the JPG is complete.
+    - The cursor (list+0x2C) moves only through first / last / previous / next (all patched), delete
+      0x39638, and the constructors. PLAY's loader (event 0x2717, posted by 0x41218) takes its name
+      from 0x40C68 = `list.entry(cursor)`.
+
 - **Owner report (v0.10.0, JPG fine+RAW):** after a long exposure that writes a `.BIA`, PLAY shows
   only the name `L….BIA` instead of the JPG. After a power cycle PLAY shows the JPG as expected.
 - **Cause (static):**

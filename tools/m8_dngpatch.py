@@ -12,7 +12,8 @@ m8_rawpatch.py; the result must be Option 1, the flashed build f6589c41...), the
   meta     --meta, dng only (tiff, meta, meta code, meta hook, meta fetch instead of dng's pieces)
 
 m8patch.py offers 4 builds (BUILDS, since 2026-11-06, owner's decision): one base = dng --meta
-(persistent RAW + in-camera DNG + white balance and MakerNote), with --info and/or --dial-ev.
+(persistent RAW + in-camera DNG + white balance and MakerNote) + --bia (PLAY skips .BIA, since
+v0.11.0), with --info and/or --dial-ev.
 Every combination ever offered (ALL_BUILDS: 12 up to v0.6.0, plus 6 --meta in v0.7.0) can still be
 built; the camera-tested references are among them. Each piece has been tested on a camera
 (TESTED_PIECES: the flashed build and date); a build may ship when all its pieces are camera-tested
@@ -44,6 +45,11 @@ Pieces (each in one declared region, REGIONS):
           the DNG's path through 0x3B430 first, so the per-shot neutral is in the job before the RAW
           (`dng --meta` = tiff, meta, meta code, meta hook, meta fetch; the base of every offered
           build; camera-tested as dng --meta --profiles --dial-ev 4359b04b, 2026-11-05)
+  bia skip  0x2A488-0x2A75C bufstat debug command -> stub returning 0 + skip_raw (tools/asm/m8_biaskip.s:
+          "ends in RAW, or else in BIA"), rest undefined fill (issue #8)
+  bia walk 1-4, bia count  0x38AAC / 0x38C00 / 0x38D5C / 0x38EE8 (PLAY list walkers) and 0x69930 (image
+          counter): bl 0x884A4 with r1 = "RAW" -> bl skip_raw, so PLAY treats a .BIA as a .RAW
+          (--bia = these six pieces, added to any build; test build 2026-12-11)
   ext     0x3CFF8 store routine's "RAW" literal 0xD6590 -> "DNG" 0xD6570 (only reader: 0x3CCE0)
   info    0x2ABD0-0x2AF90 bf_memtest1 debug command -> stub returning 0 + info_open
           (tools/asm/m8_info.s), rest undefined fill
@@ -117,6 +123,12 @@ REGIONS = {
     'evtimer': (0xEF2B4, 0xEF2B8),  # GUI event table, handler word of event 0x271E (0x43B64)
     'jpgipp': (0x26D98, 0x27090),   # reclaimed debug command writejpgipp, incl. literal pool (--meta code)
     'fetch':  (0x3CB98, 0x3CB9C),
+    'bufstat': (0x2A488, 0x2A75C),  # reclaimed debug command bufstat, incl. literal pool (--bia)
+    'walk1':  (0x38AAC, 0x38AB0),   # PLAY list walkers: bl 0x884A4 (name ends in "RAW?") (--bia)
+    'walk2':  (0x38C00, 0x38C04),
+    'walk3':  (0x38D5C, 0x38D60),
+    'walk4':  (0x38EE8, 0x38EEC),
+    'imgcount': (0x69930, 0x69934), # image counter 0x697FC: the same RAW check (--bia)
     'eviso':  (0x2C038, 0x2C9F4),   # bf_dmatest + mgs + stress + setting (adjacent debug commands; --dial-ev --iso)   # store routine: JPG/DNG fetch the review image + neutral (bne 0x3CC70)
 }
 
@@ -601,6 +613,26 @@ EV_HELD_ENTRY = 0x2C454                    # ev_held
 EV_TIMER_ENTRY = 0x2C5BC                   # ev_timer
 SETTING_STOCK_SHA = '6dc5f765cba9cdd73fa7b8da9dac35f2f7571c3d304a3e79875575384e8f1c2f'
 
+# --bia (issue #8): tools/asm/m8_biaskip.s at 0x2A488 (stub at the bufstat entry, skip_raw, literal pool)
+BIA_CODE = bytes.fromhex(
+    '0000a0e31eff2fe110402de90040a0e10fe0a0e114f09fe5ff0010e31080bd180400a0e108109fe51040bde804f01fe5'
+    'a4840800d87c0d00')
+BIA_CODE_SHA = 'a8cdad1946327c38f2d26b91a4270b772d5fcf9333564f221975b8ca2e53c680'
+BIA_ENTRY = 0x2A490                        # skip_raw
+BUFSTAT_STOCK_SHA = '1b522eb477fbec8c53c2bf66d0af24537b91212c6a459fef0f4f17de0077a1e2'
+BIA_SITES = {'bia walk 1': ('walk1', 0x38AAC), 'bia walk 2': ('walk2', 0x38C00),
+             'bia walk 3': ('walk3', 0x38D5C), 'bia walk 4': ('walk4', 0x38EE8),
+             'bia count': ('imgcount', 0x69930)}
+ENDS_WITH = 0x884A4
+
+
+def bia_blob():
+    if hashlib.sha256(BIA_CODE).hexdigest() != BIA_CODE_SHA:
+        raise SystemExit('BIA_CODE does not match its SHA-256')
+    lo, hi = REGIONS['bufstat']
+    return BIA_CODE + UDF * ((hi - lo - len(BIA_CODE)) // 4)
+
+
 
 def template():
     t, slots = m8_wrapdng.build_template(m8_wrapdng.BLACK)
@@ -854,6 +886,8 @@ def pieces():
         'meta fetch': ('fetch', 0x3CB98, bytes.fromhex('3400001a'), b(0x3CB98, META_FETCH)),
         'play': ('ldimg', lo, LDIMG_STOCK_SHA, play_blob()),
         'play code': ('jpgipp', REGIONS['jpgipp'][0], JPGIPP_STOCK_SHA, play_code_blob()),
+        'bia skip': ('bufstat', REGIONS['bufstat'][0], BUFSTAT_STOCK_SHA, bia_blob()),
+        **{n: (r, a, bl(a, ENDS_WITH), bl(a, BIA_ENTRY)) for n, (r, a) in BIA_SITES.items()},
         'ext': ('ext', 0x3CFF8, struct.pack('<I', 0xD6590), struct.pack('<I', 0xD6570)),
         'info': ('memtest', REGIONS['memtest'][0], MEMTEST_STOCK_SHA, memtest_blob()),
         'info key': ('infokey', 0x44F68, bytes.fromhex('0700001a'), bne(0x44F68, INFO_ENTRY)),
@@ -901,17 +935,24 @@ DIAL_WAKE_PIECES = ['ev wake', 'ev key', 'ev held', 'ev timer']
 DIAL_ISO_PIECES = ['ev iso', 'ev iso key', 'ev iso held', 'ev iso timer']
 # --dial-ev --red (dial = 'red', offered since v0.10.0): DIAL_ISO_PIECES with the Leica-red colours
 DIAL_RED_PIECES = ['ev red', 'ev iso key', 'ev iso held', 'ev iso timer']
-# (option, screen, dial, meta). Every combination m8patch.py has offered: 12 up to v0.6.0, 6 with --meta in v0.7.0
+# --bia (issue #8): PLAY skips .BIA as .RAW; camera-tested 2026-12-11 (107ee469); in every offered build since v0.11.0
+BIA_PIECES = ['bia skip'] + list(BIA_SITES)
+# (option, screen, dial, meta[, bia]). Every combination m8patch.py has offered: 12 up to v0.6.0, 6 with --meta in v0.7.0
 ALL_BUILDS = ([(o, sc, dl, False) for o in ('raw-menu', 'dng') for sc in (None, 'info', 'profiles') for dl in (False, True)] +
               [('dng', sc, dl, True) for sc in (None, 'info', 'profiles') for dl in (False, True)] +
               [('dng', sc, 'iso', True) for sc in (None, 'info')] +         # v0.9.0: --dial-ev = EV + ISO pages
-              [('dng', sc, 'red', True) for sc in (None, 'info')])          # v0.10.0: the same in Leica red
+              [('dng', sc, 'red', True) for sc in (None, 'info')] +         # v0.10.0: the same in Leica red
+              [('dng', sc, dl, True, True) for sc in (None, 'info') for dl in (False, 'red')])   # v0.11.0: + --bia
 # Offered since 2026-11-06 (owner's decision): one base (raw-menu + dng + --meta), add-ons --info, --dial-ev.
 # --profiles is out until the picker is reworked (work in progress); raw-menu and dng without --meta too.
 # v0.9.0 (2026-11-06): --dial-ev is the EV + ISO version (pieces ev iso*; first click only opens the page).
 # v0.10.0 (2026-11-07): the same, Leica-red highlight (owner's choice; shipped under a waiver, flashed
 # and camera-tested 2026-12-05 as 4cefacf1 = dng --meta --info --dial-ev --red).
-BUILDS = [('dng', sc, dl, True) for sc in (None, 'info') for dl in (False, 'red')]
+# v0.11.0 (2026-12-11): the .BIA fix (--bia, issue #8) is part of every offered build, not an add-on
+# (owner's decision); 107ee469 = dng --meta --info --dial-ev --red --bia, flashed and camera-tested.
+BUILDS = [('dng', sc, dl, True, True) for sc in (None, 'info') for dl in (False, 'red')]
+# Flashed, camera-tested builds that were never offered: (option, screen, dial, meta, bia)
+TEST_BUILDS = []
 # piece -> (pieces, flashed build it was camera-tested in, date)
 TESTED_PIECES = {
     'raw-menu': ([], 'f6589c41a583d1a44fbce77c4acda707640d255acec97a0d2e1ac829c2e70396', '2026-10-19'),
@@ -924,6 +965,7 @@ TESTED_PIECES = {
     'meta': (['tiff', 'meta', 'meta code', 'meta hook', 'meta fetch'],
              '4359b04b41dd81761730e79fde3b46a09044e908c55cdc56cd8d8add3288e905', '2026-11-05'),
     'dial red': (DIAL_RED_PIECES, '4cefacf137a8013c69d0400a1393d3667f369fdfa4e601ecb38dd3a55286376b', '2026-12-05'),
+    'bia': (BIA_PIECES, '107ee4691e64b9b9f56efb9ef23b88f617975a991b80ca9b9adc4e289b75200e', '2026-12-11'),
 }
 # Pieces shipped without their own camera test by the owner's explicit decision: piece -> (pieces, the
 # camera-tested piece it changes, the only addresses allowed to differ from it, reason). Empty since
@@ -942,16 +984,16 @@ META_PIECES = ['tiff', 'meta', 'meta code', 'meta hook', 'meta fetch']   # dng -
 PLAY_PIECES = ['tiff', 'play', 'play code', 'meta hook', 'meta fetch', 'ext']
 
 
-def build_pieces(option, screen=None, dial=False, meta=False):
+def build_pieces(option, screen=None, dial=False, meta=False, bia=False):
     if meta and option != 'dng':
         raise SystemExit('--meta needs the dng option')
     base = PLAY_PIECES if meta == 'play' else META_PIECES if meta else OPTION_PIECES[option]
-    return base + SCREEN_PIECES[screen] + (DIAL_RED_PIECES if dial == 'red' else DIAL_ISO_PIECES if dial == 'iso' else DIAL_WAKE_PIECES if dial == 'wake' else DIAL_PIECES if dial else [])
+    return base + SCREEN_PIECES[screen] + (DIAL_RED_PIECES if dial == 'red' else DIAL_ISO_PIECES if dial == 'iso' else DIAL_WAKE_PIECES if dial == 'wake' else DIAL_PIECES if dial else []) + (BIA_PIECES if bia else [])
 
 
-def build_name(option, screen=None, dial=False, meta=False):
+def build_name(option, screen=None, dial=False, meta=False, bia=False):
     return option + (' --play' if meta == 'play' else ' --meta' if meta else '') + \
-        (f' --{screen}' if screen else '') + (' --dial-ev --red' if dial == 'red' else ' --dial-ev --iso' if dial == 'iso' else ' --dial-ev --wake' if dial == 'wake' else ' --dial-ev' if dial else '')
+        (f' --{screen}' if screen else '') + (' --dial-ev --red' if dial == 'red' else ' --dial-ev --iso' if dial == 'iso' else ' --dial-ev --wake' if dial == 'wake' else ' --dial-ev' if dial else '') + (' --bia' if bia else '')
 
 
 def stage_pieces(stage):
@@ -964,6 +1006,10 @@ def stage_pieces(stage):
 
 
 KNOWN_OUTPUTS = {  # stage builds whose emulator run passed (see FINDINGS)
+    '107ee4691e64b9b9f56efb9ef23b88f617975a991b80ca9b9adc4e289b75200e':
+        'dng --meta --info --dial-ev --red --bia (issue #8 test build, 2026-12-11): 4cefacf1 + bufstat and the '
+        'five RAW checks only; skip_raw emulated 8/0, m8_combotest 51/0; flashed and camera-tested 2026-12-11 '
+        '(PLAY after a long exposure shows the JPG, no hang)',
     'f6589c41a583d1a44fbce77c4acda707640d255acec97a0d2e1ac829c2e70396':
         'Option 1 (raw-menu: RAW patch only), m8_emutest; flashed and camera-tested 2026-10-19',
     '3f84b34a225aeebe3f5f18cb658d4b14028d49d98e1fd1d1366ccf25a5830e66':
@@ -1116,9 +1162,9 @@ def stage_file(stock, stage):
     return pieces_file(stock, stage_pieces(stage))
 
 
-def build_file(stock, option, screen=None, dial=False, meta=False):
+def build_file(stock, option, screen=None, dial=False, meta=False, bia=False):
     """Stock .upd bytes -> (Option 1, build) from the build's flags; region check passed."""
-    return pieces_file(stock, build_pieces(option, screen, dial, meta))
+    return pieces_file(stock, build_pieces(option, screen, dial, meta, bia))
 
 
 def pieces_file(stock, all_names):
@@ -1245,14 +1291,15 @@ def main():
                 if not dial or dial is not True:
                     raise SystemExit(f'{flag} needs --dial-ev (and not with the other variant)')
                 dial = flag[2:]
+        bia = '--bia' in args
         screens = [a[2:] for a in args if a in ('--info', '--profiles')]
-        args = [a for a in args if a not in ('--dial-ev', '--wake', '--iso', '--red', '--meta', '--play', '--info', '--profiles')]
+        args = [a for a in args if a not in ('--dial-ev', '--wake', '--iso', '--red', '--meta', '--play', '--info', '--profiles', '--bia')]
         if len(screens) > 1 or len(args) != 3 or args[2] not in OPTION_PIECES:
             raise SystemExit(__doc__)
         screen = screens[0] if screens else None
         option = args.pop()
-        names = build_pieces(option, screen, dial, meta)
-        title = 'build ' + build_name(option, screen, dial, meta)
+        names = build_pieces(option, screen, dial, meta, bia)
+        title = 'build ' + build_name(option, screen, dial, meta, bia)
     if len(args) != 2:
         raise SystemExit(__doc__)
     src, dst = args

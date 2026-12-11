@@ -1,15 +1,9 @@
 # leica-m8-firmware
 
-> **The last camera-tested version is [v0.9.0](https://github.com/gasdevmco/leica-m8-firmware/releases/tag/v0.9.0).**
-> v0.10.0 only changes the dial pages' colour to Leica red, and that change has not been flashed.
-> `main` builds the v0.10.0 files. If you want the safest build, use v0.9.0.
->
-> The project was closed and archived on 2026-11-08 and reopened on 2026-12-01. Nothing has been
-> tested on a camera since it was closed. Open questions are listed under
-> [Known limitations](#known-limitations) and in issues
-> [#3](https://github.com/gasdevmco/leica-m8-firmware/issues/3),
-> [#5](https://github.com/gasdevmco/leica-m8-firmware/issues/5) and
-> [#7](https://github.com/gasdevmco/leica-m8-firmware/issues/7).
+> **Current version: [v0.11.0](https://github.com/gasdevmco/leica-m8-firmware/releases/tag/v0.11.0).**
+> It fixes a hang after long exposures ([#8](https://github.com/gasdevmco/leica-m8-firmware/issues/8)).
+> `--info --dial-ev` (`107ee469…`) was flashed and tested on the author's camera on 2026-12-11.
+> Open questions are listed under [Known limitations](#known-limitations).
 > Forks are welcome under the [license](#license). Never add Leica firmware files to a fork.
 
 Tools for patching the firmware of the **Leica M8** so it:
@@ -104,6 +98,9 @@ image data is the camera's own 14-bit RAW, untouched, so [m8raw2dng2](https://gi
 still converts these files if you want its extras (dark-frame subtraction, defect-column repair,
 lens names for uncoded lenses).
 
+Long exposures also write the camera's dark frame as `L10xxxxx.BIA`, as stock does in this mode.
+PLAY skips these files, as it skips `.RAW` files. Up to v0.10.0 PLAY could stop on the `.BIA` and hang the camera ([#8](https://github.com/gasdevmco/leica-m8-firmware/issues/8)).
+
 The other Compression modes (JPG fine, JPG basic, DNG, DNG+JPG) are unchanged stock code. Switching
 to one of them turns the new code off completely.
 
@@ -192,7 +189,8 @@ python3 m8patch.py ~/Downloads/m8-2_014.upd --info --dial-ev     # with both add
 
 ### Builds
 
-Each build is made of pieces: the RAW patch with the DNG writer (always), Camera stats and the dial.
+Each build is made of pieces: the RAW patch with the DNG writer and the `.BIA` fix (always), Camera stats
+and the dial.
 **Every piece has been tested on a camera.** The pieces live in separate parts of the firmware and
 don't touch each other, so a build contains each piece's code byte for byte as it was tested;
 `tools/m8_combotest.py` checks this for all four builds, and the emulator tests run each of them.
@@ -200,15 +198,16 @@ Builds marked *exact* were also flashed as that exact file.
 
 | Build (2.014) | SHA-256 | On a camera |
 |---|---|---|
-| the build | `9b9a489a0decff5bc1a52ba8ff2b4574a608ae7a8fa1bc41fc6bfa9a49c02c04` | pieces |
-| + `--info` | `624448c6190de500028e4c583993cf9047c791504e5f9bc4c45a31b79af42af8` | pieces |
-| + `--dial-ev` | `89fbcc00674f69524b9460fa0e47659c4ff5f422767d3f9d1f4dff3436368f21` | pieces |
-| + `--info --dial-ev` | `4cefacf137a8013c69d0400a1393d3667f369fdfa4e601ecb38dd3a55286376b` | exact (2026-12-05) |
+| the build | `ec0db58753244d3e4d0f1bcbb22dce036a0e1827f6c3eb981ee734926ea875d0` | pieces |
+| + `--info` | `3eaa14d65ce6f0020ca4204010c329423b23589a55a9de42700f01a67d96088d` | pieces |
+| + `--dial-ev` | `a8d619ab2aab4d81ca9096fc0d0e93b05ea9823cb06f2db453e5781accc43e60` | pieces |
+| + `--info --dial-ev` | `107ee4691e64b9b9f56efb9ef23b88f617975a991b80ca9b9adc4e289b75200e` | exact (2026-12-11) |
 
 *Pieces*: each piece was flashed and tested on a camera inside an earlier build: the DNG writer
 with white balance in `4359b04b…` (2026-11-05/06), Camera stats in `32e6854e…` (2026-10-23), the
-dial (EV + ISO) in `796ecbc6…` (2026-11-06) and its Leica-red colour in `4cefacf1…` (2026-12-05),
-see [CHANGELOG](CHANGELOG.md). `4cefacf1…` (`--info --dial-ev`) is the build on the author's camera.
+dial (EV + ISO) in `796ecbc6…` (2026-11-06), its Leica-red colour in `4cefacf1…` (2026-12-05) and the
+`.BIA` fix in `107ee469…` (2026-12-11), see [CHANGELOG](CHANGELOG.md). `107ee469…` (`--info --dial-ev`)
+is the build on the author's camera.
 If you flash one of these builds, please report how it went
 (add-ons, SHA-256) in an issue.
 
@@ -288,8 +287,8 @@ camera to Leica for service, reflash stock.
 - **`--dial-ev`:** the values show on the rear screen only, not in the viewfinder (Leica's own,
   unfinished version of this feature would have used the viewfinder display, but the body controller
   never enables it). The page always opens on exposure compensation.
-- **Of the four v0.10.0 builds only `--info --dial-ev` (`4cefacf1…`) has been flashed as that exact
-  file** (2026-12-05). The other three are made of the same camera-tested pieces (see [Builds](#builds)).
+- **Of the four v0.11.0 builds only `--info --dial-ev` (`107ee469…`) has been flashed as that exact
+  file** (2026-12-11). The other three are made of the same camera-tested pieces (see [Builds](#builds)).
 
 ## Work in progress: picture profiles
 
@@ -338,6 +337,10 @@ analysis with Capstone and Ghidra, then checked in an emulator and on the camera
 
   The pixels are never touched or copied, and the file size and write path stay as in stock RAW
   mode; the white-balance request adds a short step before the RAW is written.
+- **`.BIA` in PLAY:** files saved while the camera is on join PLAY's picture list whatever their type.
+  PLAY skips names ending in `RAW` in five places: its four list-stepping routines and the picture
+  counter. Each of those calls now goes to a 56-byte helper (in the space of the unused `bufstat`
+  debug command) that also skips names ending in `BIA`. PLAY then treats a `.BIA` like a `.RAW`.
 - **INFO Camera stats (`--info`):** one branch in the GUI's key handler sends INFO (outside service
   mode, where stock ignores it) to new code in the space of two unused Blackfin-test debug commands.
   It opens the service menu's Body Debug Data dialog the way the service menu does, with its own

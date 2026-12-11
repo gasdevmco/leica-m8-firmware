@@ -3,6 +3,26 @@
 Versions of this project (not Leica firmware versions). Every build is for Leica M8 firmware **2.014**.
 Hashes are the SHA-256 of the file `m8patch.py` writes; if yours differs, don't flash it.
 
+## v0.11.0 — 2026-12-11
+
+- **Fixes a hang after long exposures ([#8](https://github.com/gasdevmco/leica-m8-firmware/issues/8)).**
+  In JPG fine+RAW, a long exposure also writes a `.BIA` dark frame. Pressing PLAY right after it could
+  show only the `.BIA`'s file name, and the next key press hung the camera until the battery was taken
+  out. PLAY now skips `.BIA` files as it skips `.RAW` files and shows the JPG. This is Leica's bug
+  (stock firmware only writes `.RAW`/`.BIA` in service mode). Issue #7 was probably the same bug.
+- The fix is part of every build, not an add-on. `--info --dial-ev` (`107ee469…`) was flashed and
+  camera-tested on 2026-12-11. The other three builds are made of camera-tested pieces.
+- Developers: `tools/asm/m8_biaskip.s` (`skip_raw`, over the unused `bufstat` debug command), pieces
+  `bia skip`, `bia walk 1-4`, `bia count` (`m8_dngpatch … --bia`); FINDINGS "`.BIA` in PLAY" has the
+  analysis and an emulator run of Leica's playback-list code.
+
+| Build | SHA-256 | On a camera |
+|---|---|---|
+| the build | `ec0db58753244d3e4d0f1bcbb22dce036a0e1827f6c3eb981ee734926ea875d0` | pieces |
+| + `--info` | `3eaa14d65ce6f0020ca4204010c329423b23589a55a9de42700f01a67d96088d` | pieces |
+| + `--dial-ev` | `a8d619ab2aab4d81ca9096fc0d0e93b05ea9823cb06f2db453e5781accc43e60` | pieces |
+| + `--info --dial-ev` | `107ee4691e64b9b9f56efb9ef23b88f617975a991b80ca9b9adc4e289b75200e` | exact file (2026-12-11) |
+
 ## Camera back — 2026-12-05
 
 The author has the camera again. **v0.10.0 `--info --dial-ev` (`4cefacf1…`) was flashed and works**
