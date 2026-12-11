@@ -88,6 +88,36 @@ def lab2rgb(L, a, b):
     return XYZ2PP @ (np.array([finv(fx), finv(fy), finv(fz)]) * WP)
 
 
+BRADFORD = np.array([[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]])
+
+
+def adapt(src_white, dst_white):
+    """Bradford chromatic adaptation matrix (XYZ under src_white -> XYZ under dst_white)"""
+    s, d = BRADFORD @ src_white, BRADFORD @ dst_white
+    return np.linalg.inv(BRADFORD) @ np.diag(d / s) @ BRADFORD
+
+
+def lm(res, p, steps=80):
+    """Levenberg-Marquardt on a residual vector function"""
+    r = res(p); lam = 1e-2
+    for _ in range(steps):
+        J = np.array([(res(p + dp) - r) / 1e-6 for dp in np.eye(len(p)) * 1e-6]).T
+        A = J.T @ J; g = J.T @ r; ok = False
+        while lam < 1e8:
+            st = np.linalg.solve(A + lam * np.diag(np.diag(A) + 1e-12), -g); r2 = res(p + st)
+            if r2 @ r2 < r @ r: p, r, lam, ok = p + st, r2, lam / 3, True; break
+            lam *= 4
+        if not ok or np.linalg.norm(st) < 1e-9: break
+    return p
+
+
+def pair(base, d):
+    """Leica's JPG colour stage (FINDINGS "Blackfin"): two matrices, the first for B >= G, the second
+    for B < G in white-balanced camera RGB. They differ only in the G and B columns, by equal and
+    opposite amounts (d per row), so they agree on the B = G plane."""
+    return base, base + np.column_stack([np.zeros(3), d, -d])
+
+
 def run_look(path):
     global H, S, V, LT
     t = P.read_dcp(open(path, "rb").read())
@@ -127,19 +157,46 @@ def run_look(path):
             if lam > 1e8 or np.linalg.norm(step) < 1e-7: break
         return matrix(p)
 
+    # camera RGB (white-balanced to D65, white = 1,1,1) from linear ProPhoto via the profile's D65 matrix
+    CM2 = np.array(t[50722]).reshape(3, 3)
+    D65 = np.array([0.95047, 1.0, 1.08883])
+    to_cam = CM2 @ adapt(WP, D65) @ PP2XYZ
+    to_cam = np.diag(1 / (to_cam @ np.ones(3))) @ to_cam          # white -> (1, 1, 1)
+    from_cam = np.linalg.inv(to_cam)
+
+    def fit_pair(ins):
+        """cam -> ProPhoto by Leica-style pair; rows sum to 1 (greys stay grey): 6 + 3 parameters"""
+        cams = [to_cam @ c for c in ins]; tgt = [lab(look(c)) for c in ins]
+        def mats(p):
+            base = np.zeros((3, 3)); base[:, :2] = p[:6].reshape(3, 2); base[:, 2] = 1 - base[:, 0] - base[:, 1]
+            return pair(base, p[6:9])
+        def res(p):
+            A, B = mats(p)
+            return np.array([de2000(tt, lab((A if k[2] >= k[1] else B) @ k)) for tt, k in zip(tgt, cams)])
+        p0 = np.concatenate([from_cam[:, :2].flatten(), np.zeros(3)])
+        return mats(lm(res, p0)), cams
+
+    def pair_errors(AB, ins):
+        A, B = AB
+        return [de2000(lab(look(c)), lab((A if k[2] >= k[1] else B) @ k)) for c, k in ((c, to_cam @ c) for c in ins)]
+
     I = np.eye(3)
     stats = lambda e: f'mean {np.mean(e):.2f}, median {np.median(e):.2f}, 90% {np.percentile(e, 90):.2f}, max {np.max(e):.2f}'
     M_cc = fit(cc_in); M_br = fit(broad)
+    P_br, _ = fit_pair(broad)
+    print(f'broad set: {sum((to_cam @ c)[2] >= (to_cam @ c)[1] for c in broad)} of {len(broad)} colours have B >= G in camera RGB')
     print(f'samples: ColorChecker 24, broad set {len(broad)} colours (L 20-90, chroma <= 70, in ProPhoto gamut)')
     for name, ins in (('ColorChecker', cc_in), ('broad', broad)):
         print(f'\n{name}: dE2000 against Adobe look')
         print(f'  no look at all (identity):   {stats(errors(I, ins))}')
         print(f'  best matrix (fit on CC):     {stats(errors(M_cc, ins))}')
         print(f'  best matrix (fit on broad):  {stats(errors(M_br, ins))}')
+        print(f'  best Leica-style pair (broad): {stats(pair_errors(P_br, ins))}')
     print('\nbest matrix (broad fit), linear ProPhoto:'); print(np.round(M_br, 4))
-    print('\nColorChecker per patch, dE2000: look vs none | look vs best broad matrix')
-    for (n, *_), c in zip(CC, cc_in):
-        print(f'  {n:14} {de2000(lab(look(c)), lab(c)):5.2f} | {de2000(lab(look(c)), lab(M_br @ c)):5.2f}')
+    print('\nColorChecker per patch, dE2000: look vs none | best matrix | best pair')
+    pe = pair_errors(P_br, cc_in)
+    for (n, *_), c, e in zip(CC, cc_in, pe):
+        print(f'  {n:14} {de2000(lab(look(c)), lab(c)):5.2f} | {de2000(lab(look(c)), lab(M_br @ c)):5.2f} | {e:5.2f}')
 
 
 def load(path):
@@ -213,6 +270,23 @@ def fit(p, ins, M0):
 
 
 stats = lambda e: f'mean {np.mean(e):.2f}, median {np.median(e):.2f}, 90% {np.percentile(e, 90):.2f}, max {np.max(e):.2f}'
+def fit_pair_icc(p, ins, M):
+    """lin -> XYZ by a Leica-style pair (split on device B vs G), rows sum to D50: 6 + 3 parameters"""
+    tgt = [lut_lab(p, c) for c in ins]; L = [lin(p, c) for c in ins]
+    def mats(q):
+        base = np.column_stack([q[0:3], q[3:6], D50 - q[0:3] - q[3:6]])
+        return pair(base, q[6:9])
+    def res(q):
+        A, B = mats(q)
+        return np.array([de2000(t, xyz2lab((A if l[2] >= l[1] else B) @ l)) for t, l in zip(tgt, L)])
+    return mats(lm(res, np.concatenate([M[:, 0], M[:, 1], np.zeros(3)])))
+
+
+def pair_lab(p, AB, c):
+    l = lin(p, c); A, B = AB
+    return xyz2lab((A if l[2] >= l[1] else B) @ l)
+
+
 def run_icc(paths):
     for path in paths:
         p = load(path)
@@ -230,8 +304,12 @@ def run_icc(paths):
                     if 20 <= lab[0] <= 92 and math.hypot(lab[1], lab[2]) <= 70: broad.append(np.array([r, g, b]))
         print(f'  ColorChecker patches reachable: {len(cc)}/24; broad set {len(broad)} device colours (L 20-92, chroma <= 70)')
         M_fit = fit(p, broad, p['M'])
+        P_fit = fit_pair_icc(p, broad, M_fit)
         for label, ins in (('ColorChecker', [x for _, x in cc]), ('broad', broad)):
             print(f'  {label}: best grey-preserving matrix vs grid: {stats([de2000(lut_lab(p, c), mat_lab(p, M_fit, c)) for c in ins])}')
+            print(f'  {label}: best Leica-style pair vs grid:       {stats([de2000(lut_lab(p, c), pair_lab(p, P_fit, c)) for c in ins])}')
+        worst = sorted(((de2000(lut_lab(p, x), pair_lab(p, P_fit, x)), n) for n, x in cc), reverse=True)[:6]
+        print('  worst ColorChecker patches (best pair): ' + ', '.join(f'{n} {e:.1f}' for e, n in worst))
         worst = sorted(((de2000(lut_lab(p, x), mat_lab(p, M_fit, x)), n) for n, x in cc), reverse=True)[:6]
         print('  worst ColorChecker patches (best matrix): ' + ', '.join(f'{n} {e:.1f}' for e, n in worst))
 

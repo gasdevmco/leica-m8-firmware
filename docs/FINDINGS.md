@@ -1672,6 +1672,41 @@ How the SET-menu image settings reach the Blackfin's stages. P = the active user
   cmd 0x25, so a PXA-side change to 0x211E4's output (or to the block in the job) could pick any
   curve / matrix pair / sharpening step, and the bit-9 constant would need a Blackfin change.
 
+### JPG colour stage: two matrices per Saturation step (static, 2026-12-11)
+
+Research for in-camera picture profiles (docs/RAW_PROFILES.md): is there any colour stage beyond a
+3×3 matrix?
+- **Matrix data:** `LUTS_GAMMA` 0x1D0-0x3EB = **30 s16 matrices = 15 pairs**, Q13 (8192 = 1.0), in
+  the order colour space × 5 + Saturation step (Adobe 0-4, sRGB 5-9, ECI 10-14), each matrix
+  row-major camera R, G, B → output R, G, B. Every row sums to 8192 ± 3, so neutrals stay neutral.
+  **The two matrices of a pair differ only in their G and B columns, by equal and opposite
+  amounts** (e.g. Adobe step 0: row 0 (6680, 5334, −3822) / (6680, −1531, 3043)), so they agree on
+  the B = G plane: a seamless, piecewise-linear transform. Higher steps have larger coefficients.
+- **Per pixel** (full-size 0xFFA132A2): after `>>> 3` (11 bits) it compares G (plane at P2, matrix
+  column 1) with B (plane at P5, column 2): **G ≤ B → the pair's first matrix, B < G → the second**,
+  Q13 multiply (`>>> 13`), clamp 0-2047, GAMMA curve. (FINDINGS above said "B ≤ G": the operands
+  are G and B, the first matrix covers B ≥ G.) The ¾ / ½ / ⅓ size routines contain no Q13 maths
+  themselves; their matrix step was not traced.
+- **Where the pair comes from, per shot:** the LUT setup (0xFEB14E38, start-up only, from 0xFEB0FC16)
+  calls the parser 0xFEB119B2 with [0xFF8003C0] = the **GAMMA buffer in SDRAM** (0x0FB16B80), which
+  stores it at 0xFF8007DC (+ offsets). Per shot, 0xFEB15104 calls **0xFEB11944(0xFF8007DC, space,
+  saturation)**: pointer = buffer + offset + (space × 5 + saturation) × stride; the frame set-up
+  0xFEB11968 **DMA-copies 0x24 bytes (one pair) from it** (0xFFA13798) to 0xFF800804, read by stage
+  10 (0xFFA13F12). So the pair is fetched from the GAMMA buffer for every shot. A re-sent `.LUT`
+  (stage 11 path) overwrites that buffer, so **a `.LUT` with changed matrices should take effect on
+  the next shot, like its curves** (static; not camera-tested).
+- **No other colour stage in the JPG tile loop** (stages above: black/gain, OBJ, hot pixels, WB,
+  demosaic, noise reduction, chroma filter, matrix + curve, YCbCr). **The LEICA LUT (idx 6,
+  0xFEB0C800, 7,000 bytes) is not colour:** its only users are the LUT handlers and 0xFEB0FC72(raw of
+  this slot, raw of the dark-frame slot slot+0x24, LEICA), called by the develop worker 0xFEB16860
+  only for the review / white-balance pass (type −1) of a shot with a dark frame; long-exposure
+  handling, contents not decoded.
+- **Desktop fit with this model** (`tools/m8_profilefit.py`, ΔE00 mean ColorChecker / broad):
+  Adobe Camera Standard look, single matrix 2.9 / 4.8 → **pair 2.4 / 4.4**; Capture One generic
+  2.5 / 3.5 → **2.2 / 2.9**; UV-IR 2.4 / 3.5 → 2.1 / 3.1. The pair fixes oranges (Adobe: orange
+  4.2 → 1.8, orange-yellow 5.9 → 1.9) and light skin (6.1 → 4.4); split computed in camera RGB from
+  Adobe's D65 matrix (approximation of the M8's own camera space).
+
 ## M16C body controller (M16C lump, 2.014) — read-only research started 2026-12-04
 
 The body controller: metering, lens detection, shutter, top LCD, flash, battery gauge, settings

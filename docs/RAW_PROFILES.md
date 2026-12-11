@@ -146,7 +146,37 @@ Run it on your own copies with numpy:
   The best matrix still misses by about 2.5 on average, most on bluish green, skin and reds (4–5).
   Capture One's own tone curve is not part of the profile, so its full look cannot be read from these
   files.
-- **So:** in the camera, a profile could copy the tone curve and get part of the way on colour. To
-  reproduce either profile closely, the JPG pipeline would need a hue-aware (3-D) colour stage. None
-  has been found in the image processor's code so far, though it has not been searched for
-  specifically.
+- **So:** in the camera, a profile could copy the tone curve and get part of the way on colour.
+
+## The camera's colour stage is a pair of matrices (Blackfin research, 2026-12-11)
+
+A search of the image processor's code for anything beyond a matrix found **no 3-D colour stage**.
+It did find that the colour step is a little richer than one matrix:
+
+- For each colour space and Saturation step, Leica stores **two 3 × 3 matrices**.
+- Each pixel uses the first matrix if its blue is at least its green (blues, cyans, purples) and the
+  second otherwise (reds, yellows, greens), in white-balanced camera RGB.
+- The two differ only in how they use green and blue, by equal and opposite amounts. They therefore
+  agree exactly where blue = green, so there is no visible seam.
+
+This is a simple hue-dependent transform, with two regions instead of one. Fitting such a pair
+instead of a single matrix (`tools/m8_profilefit.py` prints both):
+
+| Target | Single matrix | Leica-style pair |
+|---|---|---|
+| Adobe Camera Standard look | 2.9 / 4.8 | 2.4 / 4.4 |
+| Capture One generic | 2.5 / 3.5 | 2.2 / 2.9 |
+| Capture One generic UV-IR | 2.4 / 3.5 | 2.1 / 3.1 |
+
+(mean ΔE00, ColorChecker / broad set)
+
+- **Where it helps:** mostly the warm colours. Against Adobe's look, orange improves from 4.2 to 1.8,
+  orange-yellow from 5.9 to 1.9 and light skin from 6.1 to 4.4.
+- **What remains:** the rest needs finer, region-by-region control, which the camera does not have.
+- **Caveat on the split:** it was computed in a camera space derived from Adobe's daylight matrix, an
+  approximation of the M8's own.
+
+The matrices live in the same table as the JPG tone curves. The camera appears to re-read them for
+every shot from the copy that a loaded picture profile replaces. If so, a picture profile could
+carry its own matrix pair as well as its curves. That is static evidence; it has not been tested on
+a camera yet.
