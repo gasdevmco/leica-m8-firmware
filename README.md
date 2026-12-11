@@ -361,7 +361,8 @@ analysis with Capstone and Ghidra, then checked in an emulator and on the camera
 
 Every address, offset and decision, with the evidence for it, is in
 [`docs/FINDINGS.md`](docs/FINDINGS.md). The design, staging and risk assessment are in
-[`docs/DNG_PLAN.md`](docs/DNG_PLAN.md).
+[`docs/DNG_PLAN.md`](docs/DNG_PLAN.md). What Adobe's and Capture One's M8 colour profiles contain, and how
+they relate to the camera's JPG curves, is in [`docs/RAW_PROFILES.md`](docs/RAW_PROFILES.md).
 
 ## For developers
 
@@ -432,6 +433,7 @@ names. `m8_emutest.py` needs the RAW-patch build at `firmware/patched/m8-2_014.u
 | `tools/m8_emutest.py`, `tools/m8_savetest.py`, `tools/m8_infotest.py`, `tools/m8_inforender.py`, `tools/m8_evtest.py`, `tools/m8_combotest.py` | Emulator and build tests (durations under [Testing](#testing-without-a-camera)) |
 | `tools/m8_font.py` | Decodes and renders the camera's GUI fonts |
 | `tools/m8_reclaim.py` | Ranks unused debug commands as space for new code |
+| `tools/m8_profileinfo.py` | Describes Adobe `.dcp` / ICC (Capture One) colour profiles; see [docs/RAW_PROFILES.md](docs/RAW_PROFILES.md) |
 | `tools/armtools.py`, `tools/split_upd.py`, `tools/ghidra/` | Analysis helpers |
 | `docs/FINDINGS.md` | Reverse-engineering notes: addresses, formats, hardware test log |
 | `docs/DNG_PLAN.md` | Design and staged plan for the in-camera DNG |

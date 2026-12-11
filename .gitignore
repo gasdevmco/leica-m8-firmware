@@ -26,3 +26,6 @@ nikonpc/
 *.np2
 *.NP3
 *.np3
+
+# Third-party raw-converter profiles (Adobe .dcp, Phase One .icm): copyrighted, local only
+profiles/
