@@ -29,3 +29,7 @@ nikonpc/
 
 # Third-party raw-converter profiles (Adobe .dcp, Phase One .icm): copyrighted, local only
 profiles/
+*.tif
+*.tiff
+*.TIF
+*.TIFF
