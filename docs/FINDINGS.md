@@ -1478,6 +1478,35 @@ Plan, owner's decisions, camera test plan: `docs/LENS_PLAN.md`.
 - **Lens page "In use"** reads the resolved byte at [[0xD421C] + 0x95EC] (body-link object
   [0xD421C] + 0x50D0, as the "Objektiv Name" page reaches it at 0x63704).
 
+### D-pad opens the dial pages (`--pad` test build, 2026-12-13; camera-tested)
+
+Owner's request: UP / DOWN in shooting mode open the EV page like the first dial click; then everything
+works as before (UP / DOWN switch pages).
+- **D-pad keys in shooting mode (stock):** `u` `d` `l` `r`. Every key first passes 0x44C64 (called from
+  0x44E64), which feeds **`l` / `r` into the service-mode button sequence** (app+0x254A0, FINDINGS
+  "Service mode"); any other key resets it (0x40410). Then the switch on key − 0x69 (table 0x44EE0,
+  'i'..'v'): `u` has its own table word **0x44F10 = 0x44F8C (ignore)**, `l` / `r` too; `d` (0x64) is
+  below the range and falls into the default 0x44EDC (our `b ev_key`, as `c` / `w`). So UP / DOWN are
+  ignored in shooting mode and LEFT / RIGHT belong to the button sequence: **only UP / DOWN are used**
+  (owner's decision 2026-12-13); LEFT / RIGHT stay stock.
+- **Code:** `tools/asm/m8_infoeviso_lenspad.s` = the lens dial pages with `PAD = 1`. ev_held (0x2C454) and
+  ev_key (0x2C480) keep their size: their first word branches to `held_pad` / `key_pad` placed after the
+  code (`c`, `w`, `u`, `d` → back to the original path, else RETURN 0x44F8C with registers untouched).
+  Every code address stays as in the lens build, so the hooks `ev iso key` / `ev iso held` / `ev lens
+  timer` and the lens pieces (vt_lens → on_key 0x2C560 etc.) are reused unchanged; only the method tables
+  and strings after the code move by 48 bytes (2,476 of 2,492 bytes).
+- **Pieces** (`DIAL_LENSPAD_PIECES`, dial = 'lenspad', `--pad` needs `--lens`): `ev lens pad` (eviso) and
+  `ev pad up` (0x44F10 → ev_key 0x2C480, region `evup`); the rest as `dial lens`.
+- **Test build** `dng --meta --serial --info --dial-ev --red --lens --pad --bia` = **`da3377a6…`**
+  (`build/test-pad/m8-2_014-pad-lens-info-dial.upd`) = v0.13.0's `bf802d12` + these changes only.
+- **Checks:** `m8_lenstest.py --pad` 69/0 (also m8_savetest 77/0 on this build; m8_combotest 82/0, m8_evtest 260/0 unchanged): vs bf802d12 only eviso + evup differ; in the dial region only
+  the 6 words of the two key tests, the new 48-byte block and pc-relative offsets / literals of the moved
+  pool (+48); `u` word = ev_key. Key handler, every key in 12 GUI states vs v0.12.0: UP / DOWN exactly as
+  the dial's first click where it opens the page ('normal', 'a held'), stock elsewhere (service, Simple,
+  `S` held, Leica's own dial window, 0x254A8 / 0x254B0 / 0x169CC8); every other key, LEFT / RIGHT
+  included, identical. Page keys, lens step, timer, paint as the lens build.
+- **Camera (owner, 2026-12-13):** `da3377a6…` flashed; "The DPad build works fine".
+
 ## Known 2.024 issue
 
 Some bodies stop saving images after 2.024 (LED blinks, nothing written). Fixed for some
@@ -1865,6 +1894,22 @@ too but misdecodes some instructions (e.g. `PUSH.W #imm`, `JSR.A`); use Ghidra.
   calculation (0xC54C6, 0xC555A) or copied from TvManu (the dial, 0xC5640), and compared with 0x500,
   0xA00, -0x500 → **Tv looks like APEX × 256 and is the camera's current shutter time** (not a
   stored last-shot value); how often it is recomputed outside a half-press is not read yet.
+- **Viewfinder display (static, 2026-12-13).** The viewfinder's LED digits are driven by the M16C itself:
+  0xC4696 (called periodically; 0x22F6 counts 0..15 for blinking) picks what to show and 0xC4AC8(char,
+  …) sets the segment port pins (0x3E0/0x3E1/0x3E4/0x3E5) per character (0-9, a few symbols, 0xFF =
+  blank). There is no display buffer the PXA writes; the PXA can only change the body variables the
+  display code reads.
+  - **Leica's viewfinder EV mode:** PXA 0x3DE58(obj, 10, on) → 0x3FAB0 → item 10 = body parameter
+    **0x10** (0x3F484) → frame `[0x23, 0x10, 0, on & 1]` (command 0x23 = write parameter). M16C handler
+    0xC95CA, id 0x10 (0xC9756): **0x230C bit 7 = (on ≠ 0 and Flags1 0x2309 bit 0)**; Flags1 bit 0 is set
+    when the meter wakes (0xC67FA / 0xC663C, with the `a` message to the PXA) and cleared when it sleeps
+    (0xC66D4), so the request only takes while the meter is on. With 0x230C bit 7 set, 0xC4696 calls
+    **0xC45BC**: shows OverrideValue 0x4FA (exposure compensation in 1/256 EV, written by parameter 7 at
+    0xC966C, clamped ±0x300) as sign `-` + whole EV + a fraction digit (0 / 3 / 7 for 0, ⅓, ⅔) instead of
+    the shutter speed. Bit 7 is not cleared when the meter sleeps: only a parameter 0x10 = 0 clears it.
+    Leica sends it from evfastaccess show/hide (0x658B4 → event 0x272B), which never opens on this body.
+  - Command 0x31 (write any M16C address) could set other display variables, but that is writing the
+    body controller's RAM; not used (CLAUDE.md: never touch the M16C).
 
 ## PXA270 chip (Intel datasheet + firmware check, 2026-12-05)
 

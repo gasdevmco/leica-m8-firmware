@@ -426,7 +426,7 @@ def main():
     if '--build' in sys.argv:
         i = sys.argv.index('--build') + 1
         flags = []
-        while i < len(sys.argv) and sys.argv[i] in ('raw-menu', 'dng', '--meta', '--serial', '--play', '--info', '--profiles', '--dial-ev', '--red', '--lens', '--bia'):
+        while i < len(sys.argv) and sys.argv[i] in ('raw-menu', 'dng', '--meta', '--serial', '--play', '--info', '--profiles', '--dial-ev', '--red', '--lens', '--pad', '--bia'):
             flags.append(sys.argv[i])
             i += 1
         option = [f for f in flags if not f.startswith('--')]

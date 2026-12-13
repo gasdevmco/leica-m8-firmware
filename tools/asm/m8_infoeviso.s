@@ -70,6 +70,9 @@
     .ifndef LENS
     .set    LENS, 0                 @ 1 = m8_infoeviso_lens.s: third page, Lens (m8_lens.s, --lens)
     .endif
+    .ifndef PAD
+    .set    PAD, 0                  @ 1 = UP / DOWN in shooting mode also open the EV page (as the first
+    .endif                          @ dial click; `u` reaches ev_key through its switch-table word 0x44F10)
     .if LENS
     .equ VT_LENS,    0x0002BB24     @ m8_lens.s: the Lens page's method table
     .equ LENS_STEP,  0x0002BB7C     @ m8_lens.s: (key) next / previous lens
@@ -280,9 +283,16 @@ stub:
     bx      lr
 
 ev_held:                            @ from 0x44E9C: `a` held, where the handler ignores every key
+    .if PAD
+    b       held_pad                @ dial or UP / DOWN (same size: everything after stays put)
+    nop
+    nop
+    .else
     cmp     r5, #'c'
     cmpne   r5, #'w'
     ldrne   pc, =RETURN             @ not the dial: as before (registers untouched)
+    .endif
+held_go:
     add     r3, r4, #0x25400
     ldrb    r2, [r3, #0x8D]
     cmp     r2, #0
@@ -293,9 +303,16 @@ ev_held:                            @ from 0x44E9C: `a` held, where the handler 
     b       1f
 
 ev_key:                             @ r4 = GUI application, r5 = key
+    .if PAD
+    b       key_pad                 @ dial or UP / DOWN (same size: everything after stays put)
+    nop
+    nop
+    .else
     cmp     r5, #'c'
     cmpne   r5, #'w'
     ldrne   pc, =RETURN             @ not the dial: as before (registers untouched)
+    .endif
+key_go:
 1:  push    {r0, r1}                @ r0 = the handler's return value so far: kept as stock
     add     r3, r4, #0x25400        @ (0x44E30 saves only r4, r5: use r0-r3, ip)
     ldrb    r2, [r3, #0xB0]
@@ -527,6 +544,23 @@ content:                            @ (this)
     lcall   text
 9:  add     sp, sp, #36
     pop     {r4-r7, pc}
+
+    .if PAD
+held_pad:                           @ ev_held's key test with UP / DOWN
+    cmp     r5, #'c'
+    cmpne   r5, #'w'
+    cmpne   r5, #'u'
+    cmpne   r5, #'d'
+    ldrne   pc, =RETURN             @ other keys: as before (registers untouched)
+    b       held_go
+key_pad:                            @ ev_key's key test: UP / DOWN open the EV page as the first dial
+    cmp     r5, #'c'                @ click (LEFT / RIGHT stay stock: they build the service-mode
+    cmpne   r5, #'w'                @ button sequence, 0x44C64)
+    cmpne   r5, #'u'
+    cmpne   r5, #'d'
+    ldrne   pc, =RETURN             @ other keys: as before (registers untouched)
+    b       key_go
+    .endif
 
     .align  2
     .ltorg

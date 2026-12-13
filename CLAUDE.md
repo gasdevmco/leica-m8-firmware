@@ -37,8 +37,8 @@ they stay buildable for history (`ALL_BUILDS`, 18 earlier combinations). **RAW-o
 (`dng --play`, `352964b7…`) = work in progress**: flashed 2026-11-06, PLAY drew lines / a purple image,
 rolled back (owner: our original approach works; FINDINGS "`dng --play` test build"). **Owner's decision 2026-11-02:
 a build may ship when every piece is camera-tested**, pieces byte-identical to those builds and regions disjoint (`tools/m8_combotest.py`).
-A new or changed piece needs its own camera test. **Author's camera: `m8patch.py --info --dial-ev --lens` (v0.13.0) = `dng --meta --serial --info --dial-ev --red --lens --bia`
-(`bf802d12…`, camera-tested, reported 2026-12-13); roll back to v0.12.0's `--info --dial-ev` (`b84e42a3…`).**
+A new or changed piece needs its own camera test. **Author's camera: test build `dng --meta --serial --info --dial-ev --red --lens --pad --bia` (`da3377a6…`, D-pad,
+camera-tested 2026-12-13); roll back to v0.13.0's `--info --dial-ev --lens` (`bf802d12…`).**
 `--dial-ev` = EV + ISO pages since v0.9.0 (piece `dial iso`; first click only opens, UP/DOWN switch pages).
 Since v0.10.0 the offered `--dial-ev` is `--dial-ev --red` (Leica-red highlight; 4 words differ from `dial iso`);
 shipped 2026-11-07 under the owner's waiver, camera-tested 2026-12-05 (`TESTED_PIECES['dial red']`; `WAIVED_PIECES` empty).
@@ -82,7 +82,7 @@ For Goal 2, read `docs/DNG_PLAN.md` — the agreed approach, tag list, constrain
   page keys, timer, Leica's EV step run for real, paint PNGs `work/ev-*.png` (~30 s): `work/venv/bin/python tools/m8_evtest.py [-v]`
 - `tools/m8_lenstest.py` — `--lens` (manual lens for uncoded lenses, docs/LENS_PLAN.md): resolve wrapper on Leica's real
   resolve, key paths, three dial pages, lens step, timer, paint PNGs `work/lens-*.png` (~17 s):
-  `work/venv/bin/python tools/m8_lenstest.py [-v]`
+  `work/venv/bin/python tools/m8_lenstest.py [-v] [--pad]` (`--pad`: the D-pad test build, UP / DOWN open the EV page)
 - `tools/m8_savetest.py` — emulated RAW save path, tests the 4 builds + diagnostic builds 1/2/3/5 against the camera
   samples (M4 Max: ~10 min all, ~2.5 min one build; `--build` takes any earlier build too):
   `work/venv/bin/python tools/m8_savetest.py [--build dng --profiles --dial-ev | --stage N] [--quick] [-v]`
@@ -172,6 +172,9 @@ For Goal 2, read `docs/DNG_PLAN.md` — the agreed approach, tag list, constrain
     exactly as the SET menu, posts event 0x2715) and arm the dialog's own timer (0x8BD10(dialog+0x60,
     0x271E, 2000, 1, 0, 0, 0)). Never in service mode or Simple mode (settings override 5); every other
     key returns with all registers as stock. `tools/m8_evtest.py` fails on any other call or write.
+    D-pad (`--pad`, owner's OK 2026-12-13, test build `da3377a6…` camera-tested 2026-12-13, on the author's camera): UP / DOWN also reach ev_key / ev_held (`d` via the
+    switch default, `u` via its switch-table word 0x44F10) and open the EV page like the first dial click.
+    LEFT / RIGHT stay stock (they build the service-mode button sequence, 0x44C64).
   - Dial ISO (`--dial-ev --iso`, owner's OK 2026-11-06): as Dial EV, code over the adjacent reclaimed
     debug commands `bf_dmatest`, `mgs`, `stress`, `setting` (0x2C038-0x2C9F4, stubs at the four entries).
     While the page is open UP/DOWN switch EV / ISO page (dialog+0 = vt_ev / vt_iso); on the ISO page the

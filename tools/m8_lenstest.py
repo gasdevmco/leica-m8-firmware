@@ -23,7 +23,13 @@ Emulator test of `--lens` (docs/LENS_PLAN.md): the test build `dng --meta --seri
   6. Paint (real dialog paint, GUI code, fonts): None, picks, Detection off / Auto / UV/IR, a lens in
      use; our code stores only to the framebuffer and the stack. PNGs work/lens-*.png.
 
-Usage:  work/venv/bin/python tools/m8_lenstest.py [-v] [--out DIR]
+--pad (test build 2026-12-13): the same on `dng --meta --serial --info --dial-ev --red --lens --pad --bia`
+(UP / DOWN in shooting mode open the EV page), plus: vs the camera-tested lens build only the dial code
+(two key tests moved behind the code, literal offsets) and the `u` switch-table word changed; section 2:
+UP / DOWN behave exactly as the dial key `c` of v0.12.0 (first click opens the EV page), every other key
+(LEFT / RIGHT: service-mode button sequence) as v0.12.0.
+
+Usage:  work/venv/bin/python tools/m8_lenstest.py [-v] [--out DIR] [--pad]
 """
 import os, struct, sys
 from unicorn import UC_HOOK_MEM_WRITE, UC_HOOK_CODE
@@ -56,8 +62,13 @@ L = SCRATCH                            # the lens-detection state object (ctx+0x
 REGS = (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5,
         UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8, UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_R11,
         UC_ARM_REG_SP, UC_ARM_REG_LR)
-BUILD = ('dng', 'info', 'lens', 'serial', True)   # bf802d12, camera-tested (m8_dngpatch.BUILDS since v0.13.0)
+PAD = '--pad' in sys.argv
+LENS_BUILD = ('dng', 'info', 'lens', 'serial', True)   # bf802d12, camera-tested (m8_dngpatch.BUILDS since v0.13.0)
+BUILD = LENS_BUILD[:2] + ('lenspad',) + LENS_BUILD[3:] if PAD else LENS_BUILD
 BASE_BUILD = BUILD[:2] + ('red',) + BUILD[3:]
+if PAD:
+    EVL_SRC = os.path.join(ASM, 'm8_infoeviso_lenspad.s')
+EVL_CODE = d.EV_LENSPAD_CODE if PAD else d.EV_LENS_CODE
 
 
 class Run:
@@ -120,7 +131,7 @@ def main():
     print('0. sources, addresses, regions')
     R.check('m8_lens.s / m8_lenspage.s / m8_infoeviso_lens.s / _red.s reassemble to the frozen bytes',
             (m8_asm.assemble(LENS_SRC) == d.LENS_CODE, m8_asm.assemble(PAGE_SRC) == d.LENS_PAGE_CODE,
-             m8_asm.assemble(EVL_SRC) == d.EV_LENS_CODE, m8_asm.assemble(RED_SRC) == d.EV_RED_CODE), (True,) * 4)
+             m8_asm.assemble(EVL_SRC) == EVL_CODE, m8_asm.assemble(RED_SRC) == d.EV_RED_CODE), (True,) * 4)
     sl, sp, se, sr = (m8_asm.symbols(s) for s in (LENS_SRC, PAGE_SRC, EVL_SRC, RED_SRC))
     R.check('fixed addresses: m8_lens.s (entry, vt_lens, lens_step, neighbour, name_of, ctext)',
             [LO + sl[k] for k in ('lens_resolve', 'vt_lens', 'lens_step', 'neighbour', 'name_of', 'ctext')],
@@ -133,13 +144,42 @@ def main():
     R.check('stubs at bf_ldrcomp and bf_checktrans', (d.LENS_CODE[:8].hex(), d.LENS_PAGE_CODE[:8].hex()),
             ('0000a0e31eff2fe1',) * 2)
     vt_lens = struct.unpack_from('<22I', d.LENS_CODE, sl['vt_lens'])
-    vt_iso = struct.unpack_from('<22I', d.EV_LENS_CODE, se['vt_iso'])
+    vt_iso = struct.unpack_from('<22I', EVL_CODE, se['vt_iso'])
     R.check('vt_lens = vt_iso except the content (+0x4C = content_lens)',
             ([i for i in range(22) if vt_lens[i] != vt_iso[i]], vt_lens[19]), ([19], 0x2B4B8))
     pos, size = d.find_lump(fn, b'PXA')
     R.check('lens build vs v0.12.0: changes only in eviso, evtimer, ldrcomp, checktrans, lens1-4',
             d.region_violations(fb, fn, pos, size, {'eviso', 'evtimer', 'ldrcomp', 'checktrans',
-                                                    'lens1', 'lens2', 'lens3', 'lens4'}), [])
+                                                    'lens1', 'lens2', 'lens3', 'lens4'} | ({'evup'} if PAD else set())), [])
+    if PAD:
+        _, fl = d.build_file(stock_upd, *LENS_BUILD)
+        plens = d.pxa_of(fl)
+        R.check('pad build vs the lens build (bf802d12): changes only in eviso and evup',
+                d.region_violations(fl, fn, pos, size, {'eviso', 'evup'}), [])
+        R.check('`u` switch-table word 0x44F10: 0x44F8C (ignore) -> ev_key',
+                (struct.unpack_from('<I', plens, 0x44F10 - PXA_BASE)[0], struct.unpack_from('<I', pxa, 0x44F10 - PXA_BASE)[0]),
+                (0x44F8C, ELO + se['ev_key']))
+        sL = m8_asm.symbols(os.path.join(ASM, 'm8_infoeviso_lens.s'))
+        R.check('every code label at the lens build\'s address (only tables / strings after the code move)',
+                [k for k in sL if sL[k] != se[k] and sL[k] < sL['vt_ev']], [])
+        shift = se['vt_ev'] - sL['vt_ev']
+        bad = []
+        hp = ELO + se['held_pad']                         # end of the lens build's code = start of its pool
+        for a in list(range(ELO, hp, 4)) + [(x, x + shift) for x in range(hp, ELO + sL['vt_ev'], 4)]:
+            a, a2 = a if isinstance(a, tuple) else (a, a)  # code: same address; pool: moved by `shift`
+            wa, wb = struct.unpack_from('<I', plens, a - PXA_BASE)[0], struct.unpack_from('<I', pxa, a2 - PXA_BASE)[0]
+            if wa == wb or a in (ELO + se['ev_held'] + 4 * i for i in range(3)) or a in (ELO + se['ev_key'] + 4 * i for i in range(3)):
+                continue
+            if ELO + sL['vt_ev'] <= wa < EHI and wb == wa + shift:
+                continue                                   # literal of a moved table / string
+            if wa & 0x0E5F0000 == 0x041F0000 and wb == wa + shift:
+                continue                                   # ldr rX, [pc, #imm]: the pool moved
+            bad.append(hex(a))
+        R.check(f'dial code = the lens build except ev_held / ev_key\'s key tests (now branches) and pool offsets '
+                f'(+{shift})', bad, [])
+        R.check('tables and strings identical after the shift',
+                plens[ELO + sL['vt_ev'] - PXA_BASE:ELO + len(d.EV_LENS_CODE) - PXA_BASE] ==
+                pxa[ELO + se['vt_ev'] - PXA_BASE:ELO + se['vt_ev'] + len(d.EV_LENS_CODE) - sL['vt_ev'] - PXA_BASE], True)
     refs = it.refs_into(pxa, LO, HI)
     src = lambda r: int(r.split()[1], 16)
     R.check('references into bf_ldrcomp: the 4 resolve calls; dial code -> vt_lens, lens_step; Lens page -> '
@@ -199,19 +239,30 @@ def main():
     R.check(f'zoom {lenses[zoom >> 2][2]!r}: as stock on its byte',
             w.go(d.LENS_ENTRY, 0, 1, 0, 0, zoom)[0], s.go(RESOLVE, zoom, 1, 0, 0, 0)[0])
 
-    print('2. application key handler, every key and GUI state: as v0.12.0')
+    print('2. application key handler, every key and GUI state: as v0.12.0' + (' (UP / DOWN = its dial key `c`)' if PAD else ''))
     vt_ev_n, vt_ev_b = ELO + se['vt_ev'], ELO + sr['vt_ev']
-    unknown = set()
+    unknown, opened = set(), set()
     for state in ev.STATES:
         diffs = []
         for key in range(256):
             tb = ev.run_key(pbase, 'memtest12', state, key, unknown, (ELO, EHI))
+            if PAD and key in (ord('u'), ord('d')):
+                # where the dial key `c` opens our page, UP / DOWN must do exactly that (Leica's
+                # button-sequence tracker sees the real key); elsewhere they stay stock
+                tc = ev.run_key(pbase, 'memtest12', state, ord('c'), unknown, (ELO, EHI))
+                if ('call', 'show', 'app+0x70A4', '0x1') in tc:
+                    tb = [('call', 'dance_tracker', x[2], hex(key)) if x[:2] == ('call', 'dance_tracker') else x
+                          for x in tc]
+                    opened.add(state)
             tn = ev.run_key(pxa, 'memtest12', state, key, unknown, (ELO, EHI))
             tn = [('write', 'app+0x70A4', 4, vt_ev_b) if x == ('write', 'app+0x70A4', 4, vt_ev_n) else x for x in tn]
             if tb != tn:
                 diffs.append(chr(key))
         R.check(f'{state}: identical for all 256 keys', diffs, [])
     R.check('no escapes to unlisted code', sorted(unknown), [])
+    if PAD:
+        R.check('UP / DOWN open the EV page in the states where the dial does (else stock)', sorted(opened),
+                sorted(ev.OPEN_STATES))
 
     print('3. page keys')
     SETTINGS, DIALOG, APP = ev.SETTINGS, ev.DIALOG, ev.APP

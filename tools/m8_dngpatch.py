@@ -126,6 +126,7 @@ REGIONS = {
     'evkey':  (0x44EDC, 0x44EE0),   # application key handler, switch default (b 0x44F8C)
     'evheld': (0x44E9C, 0x44EA0),   # application key handler, `a` held: every key ignored (bne 0x44F8C)
     'evtimer': (0xEF2B4, 0xEF2B8),  # GUI event table, handler word of event 0x271E (0x43B64)
+    'evup':   (0x44F10, 0x44F14),   # application key handler, switch-table word of `u` (0x44F8C = ignore; --pad)
     'jpgipp': (0x26D98, 0x27090),   # reclaimed debug command writejpgipp, incl. literal pool (--meta code)
     'fetch':  (0x3CB98, 0x3CB9C),
     'bufstat': (0x2A488, 0x2A75C),  # reclaimed debug command bufstat, incl. literal pool (--bia)
@@ -750,6 +751,65 @@ LENS_RESOLVE = 0x3E56C                     # Leica's resolve(L, byte)
 LENS_SITES = {'lens site 1': ('lens1', 0x3F088), 'lens site 2': ('lens2', 0x3F274),
               'lens site 3': ('lens3', 0x3FB5C), 'lens site 4': ('lens4', 0x401C4)}
 EV_LENS_TIMER_ENTRY = 0x2C658              # ev_timer in m8_infoeviso_lens.s
+# --pad (2026-12-13, test build, owner's request): UP / DOWN in shooting mode open the EV page as the first
+# dial click. tools/asm/m8_infoeviso_lenspad.s (= the lens dial pages with PAD = 1): ev_held / ev_key branch
+# to their key tests after the code (held_pad / key_pad), so every code address stays as in the lens build
+# (hooks 'ev iso key', 'ev iso held', 'ev lens timer' reused); `u` reaches ev_key through its switch-table
+# word 0x44F10 ('ev pad up'); DOWN already falls into the switch default.
+EV_LENSPAD_CODE = bytes.fromhex(
+    '0000a0e31eff2fe17c119fe5001091e5b220d1e174319fe5030052e1b020d101050052e30000a0831eff2f815030a0e3'
+    '921320e01c0080e21eff2fe104e02de50fe0a0e1efffffea000050e3b002d011ff00a003010080e20008a0e12008a0e1'
+    '04f09de410402de90040a0e10fe0a0e1f1ffffea050050e31700008a770054e301008002630054e301004002000050e3'
+    '0000a0b3050050e30500a0c3014040e2e4009fe5000090e50410a0e30fe0a0e1dcf09fe50fe0a0e1d2ffffea000050e3'
+    'b042c011cc009fe5000090e5c8109fe5001091e50fe0a0e1c0f09fe51080bde8f0412de90fe0a0e1d3ffffea0080a0e1'
+    '0040a0e3030054e3030044220400a0316610a0e3900105e00e5085e23460a0338060a0230500a0e10610a0e15c20a0e3'
+    '4030a0e378c09fe5080054e174c09f050fe0a0e13b0000ea6c709fe5047197e7000054e364709f050700a0e10410a0e3'
+    '0fe0a0e158f09fe55c0060e2c00085e0141086e20720a0e148309fe5080054e140309f050fe0a0e11c0000ea014084e2'
+    '060054e3daffff3af081bde830420d00ffff0000d41902001c420d0020420d00085203004529000022e000003cf60e00'
+    'a7c902000c9c0900ffff0400000000000000000000000000000000000000000000000000000000000000000000000000'
+    '00000000000000000000a0e31eff2fe110402de910d04de200208de52348a0e108408de50338a0e12338a0e104308de5'
+    '052d60e21e30a0e30fe0a0e120f09fe510d08de21080bde804e02de504d04de200c08de50fe0a0e108f09fe504d08de2'
+    '04f09de4ec960900408a0900000000000000000000000000000000000000000000000000000000000000000000000000'
+    '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+    '000000000000000000000000000000000000000000000000000000000000a0e31eff2fe110402de9004090e560c09fe5'
+    '0000a0e30010a0e3052da0e31930a0e30fe0a0e1cfffffea0800a0e30410a0e340209fe540309fe5030054e13c209f05'
+    '3c309fe5030054e138209f0538309fe50fe0a0e1b5ffffea0800a0e3da10a0e328209fe528309fe50fe0a0e1afffffea'
+    '1080bde84529000068c9020010c902007ec9020024bb0200acc90200ffff0300b1c902006d6b03000000000000000000'
+    '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+    '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+    '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+    '0000000000000000000000000000000000000000000000000000000000000000000000000000a0e31eff2fe1eb0000ea'
+    '0000a0e10000a0e1953b84e28d20d3e5000052e3c4f39f15442393e5010012e3b8f39f15020000eae60000ea0000a0e1'
+    '0000a0e103002de9953b84e2b020d3e5000052e31f00001aa00083e20fe0a0e18cf39fe5000050e31a00000a84039fe5'
+    '000090e5b200d0e1050050e31500000a6f0c84e26c0080e20110a0e30fe0a0e164f39fe5953b84e20120a0e38f20c3e5'
+    '6f0c84e26c0080e20030a0e39930c0e54e0f80e244139fe5001080e50110a0e30fe0a0e138f39fe5070a84e2a40080e2'
+    '0fe0a0e1010000ea0300bde80cf39fe504e02de50cd04de20030a0e300308de504308de508308de5600080e204139fe5'
+    '7d2ea0e30130a0e30fe0a0e1f8f29fe50cd08de204f09de4ff1001e2750051e3640051131d00000a630051e377005113'
+    '3200001a10402de90040a0e1002090e5c8329fe5030052e10600000ac0329fe5030052e10100a0010600000a0fe0a0e1'
+    'b0f29fe5050000ea0100a0e10fe0a0e1b7feffea010000ea0fe0a0e198f29fe50400a0e10fe0a0e1d4ffffea0400a0e1'
+    '1040bde8002090e57510a0e31cf092e5002090e5640051e370129fe570329fe55cc29fe50600000a030052e10130a001'
+    '0800000a0c0052e10600000a0c30a0e1040000ea010052e10200000a030052e10c30a0010130a011003080e501402de9'
+    '0fe0a0e1b9ffffea0140bde8e4ffffea20229fe5002080e57310a0e318f29fe507ca80e2a4c08ce200309ce50c229fe5'
+    '020053e10400000a04229fe5020053e1dc219f1502005311f8f19f1504e02de50c00a0e1203090e5040013e3d4219f15'
+    '002080150100000a0000a0e304f09de40fe0a0e1e5ffffea0000a0e304f09de4f0402de924d04de278019fe5000090e5'
+    'b210d0e1b0219fe5020051e1b010d001050051e34700008a5020a0e3910220e0fe43d0e1120054e34200008a8c119fe5'
+    '842191e788119fe50d00a0e10fe0a0e180f19fe50d00a0e10410a0e30fe0a0e174f19fe5050d60e2a000a0e14e10a0e3'
+    '0d20a0e164319fe5090054e360319f150fe0a0e1b9feffea0050a0e32270a0e30500a0e1030050e2fdffff5a030070e3'
+    '0700a0e19010a0039610a0130e30a0030630a0130220a0e328c19fe50fe0a0e1b8feffea015085e20e7087e2130055e3'
+    'eeffff3a0e00a0e3940000e01f0080e28c10a0e30820a0e31630a0e3d8c09fe5090054e3f0c09f150fe0a0e1a9feffea'
+    '1c00a0e3a610a0e3e0209fe5e0309fe50fe0a0e195feffea9d00a0e3a610a0e3d0209fe5c8309fe50fe0a0e18ffeffea'
+    '450fa0e3a610a0e3bc209fe5b0309fe50fe0a0e189feffea24d08de2f080bde8630055e3770055137500551364005513'
+    '18f09f150fffffea630055e377005513750055136400551300f09f1514ffffea8c4f0400f003040030420d00e88f0500'
+    'b8c80200600304001e27000010bd080010c9020024bb0200545906007cbb0200b8c8020010c90200b8d10e0068180600'
+    'b8c8020010c90200643b0400ffff000020a10d00d4c90200ec940b000c9c0900ffff040022e00400b294000022e00000'
+    'dac90200b2940300ddc90200dfc902004cd30c0054d30c005cd30c0064d30c00d0a809006c1e0d00b41e0d007ca40900'
+    '6cd30c00ac050600f0a8090060c50200d8ac090068ad09006cad09006003040070d30c0074d30c00fcc20200b8c60200'
+    '00000000000000004cd30c0054d30c005cd30c0064d30c00d0a809006c1e0d00b41e0d007ca409006cd30c00ac050600'
+    'f0a8090060c50200d8ac090068ad09006cad09006003040070d30c0074d30c00fcc2020018c102000000000000000000'
+    '4578706f7375726520636f6d70656e736174696f6e0049534f004469616c3a2061646a757374202055502f444e3a2045'
+    '562f49534f20205345543a206f6b004155544f004c656e73004469616c3a2061646a757374202055502f444e3a207061'
+    '676520205345543a206f6b002573204556002d330030002b33000000')
+EV_LENSPAD_CODE_SHA = '895b0a97f6c5d864ce75b0b97b4d0bcc45b29e707f58bbda4b44875ea970920f'
 LDRCOMP_STOCK_SHA = '8a63a97833f38c35dbb9ceee606b6f8c188cb8c2a5f24bbe5aef863b73dc00b1'
 CHECKTRANS_STOCK_SHA = '1dff7ea09bd78b6ff836c7c7dcd93a8da2d4f8cd78bb5ee285be8f46bd3810e7'
 
@@ -1054,6 +1114,8 @@ def pieces():
         'ev red': ('eviso', REGIONS['eviso'][0], EVISO_STOCK_SHA, ev_iso_blob(EV_RED_CODE, EV_RED_CODE_SHA)),
         'ev lens': ('eviso', REGIONS['eviso'][0], EVISO_STOCK_SHA, ev_iso_blob(EV_LENS_CODE, EV_LENS_CODE_SHA)),
         'ev lens timer': ('evtimer', 0xEF2B4, struct.pack('<I', 0x43B64), struct.pack('<I', EV_LENS_TIMER_ENTRY)),
+        'ev lens pad': ('eviso', REGIONS['eviso'][0], EVISO_STOCK_SHA, ev_iso_blob(EV_LENSPAD_CODE, EV_LENSPAD_CODE_SHA)),
+        'ev pad up': ('evup', 0x44F10, struct.pack('<I', 0x44F8C), struct.pack('<I', EV_ISO_KEY_ENTRY)),
         'lens': ('ldrcomp', REGIONS['ldrcomp'][0], LDRCOMP_STOCK_SHA, code_blob(LENS_CODE, LENS_CODE_SHA, 'ldrcomp')),
         'lens page': ('checktrans', REGIONS['checktrans'][0], CHECKTRANS_STOCK_SHA,
                       code_blob(LENS_PAGE_CODE, LENS_PAGE_CODE_SHA, 'checktrans')),
@@ -1093,6 +1155,9 @@ DIAL_RED_PIECES = ['ev red', 'ev iso key', 'ev iso held', 'ev iso timer']
 # --dial-ev --red --lens (dial = 'lens', camera-tested bf802d12, offered since v0.13.0): the red dial pages +
 # Lens page + resolve wrapper
 DIAL_LENS_PIECES = ['ev lens', 'ev iso key', 'ev iso held', 'ev lens timer', 'lens', 'lens page'] + list(LENS_SITES)
+# --dial-ev --red --lens --pad (dial = 'lenspad', test build 2026-12-13): + UP / DOWN open the EV page
+DIAL_LENSPAD_PIECES = ['ev lens pad', 'ev iso key', 'ev iso held', 'ev lens timer', 'ev pad up', 'lens', 'lens page'] + \
+    list(LENS_SITES)
 # --bia (issue #8): PLAY skips .BIA as .RAW; camera-tested 2026-12-11 (107ee469); in every offered build since v0.11.0
 BIA_PIECES = ['bia skip'] + list(BIA_SITES)
 # --serial (meta = 'serial'): --meta + body serial as CameraSerialNumber / BodySerialNumber; camera-tested 2026-12-11
@@ -1120,7 +1185,7 @@ ALL_BUILDS = ([(o, sc, dl, False) for o in ('raw-menu', 'dng') for sc in (None, 
 BUILDS = ([('dng', sc, dl, 'serial', True) for sc in (None, 'info') for dl in (False, 'red')] +
           [('dng', sc, 'lens', 'serial', True) for sc in (None, 'info')])
 # Flashed, camera-tested builds that were never offered: (option, screen, dial, meta, bia)
-TEST_BUILDS = []   # the --lens test build (2026-12-11) is offered since v0.13.0 (in BUILDS)
+TEST_BUILDS = [('dng', 'info', 'lenspad', 'serial', True)]   # --pad test build (2026-12-13), camera-tested, not offered
 # piece -> (pieces, flashed build it was camera-tested in, date)
 TESTED_PIECES = {
     'raw-menu': ([], 'f6589c41a583d1a44fbce77c4acda707640d255acec97a0d2e1ac829c2e70396', '2026-10-19'),
@@ -1162,12 +1227,12 @@ def build_pieces(option, screen=None, dial=False, meta=False, bia=False):
         raise SystemExit('--meta needs the dng option')
     base = (PLAY_PIECES if meta == 'play' else SERIAL_PIECES if meta == 'serial' else META_PIECES if meta
             else OPTION_PIECES[option])
-    return base + SCREEN_PIECES[screen] + (DIAL_LENS_PIECES if dial == 'lens' else DIAL_RED_PIECES if dial == 'red' else DIAL_ISO_PIECES if dial == 'iso' else DIAL_WAKE_PIECES if dial == 'wake' else DIAL_PIECES if dial else []) + (BIA_PIECES if bia else [])
+    return base + SCREEN_PIECES[screen] + (DIAL_LENSPAD_PIECES if dial == 'lenspad' else DIAL_LENS_PIECES if dial == 'lens' else DIAL_RED_PIECES if dial == 'red' else DIAL_ISO_PIECES if dial == 'iso' else DIAL_WAKE_PIECES if dial == 'wake' else DIAL_PIECES if dial else []) + (BIA_PIECES if bia else [])
 
 
 def build_name(option, screen=None, dial=False, meta=False, bia=False):
     return option + (' --play' if meta == 'play' else ' --meta --serial' if meta == 'serial' else ' --meta' if meta else '') + \
-        (f' --{screen}' if screen else '') + (' --dial-ev --red --lens' if dial == 'lens' else ' --dial-ev --red' if dial == 'red' else ' --dial-ev --iso' if dial == 'iso' else ' --dial-ev --wake' if dial == 'wake' else ' --dial-ev' if dial else '') + (' --bia' if bia else '')
+        (f' --{screen}' if screen else '') + (' --dial-ev --red --lens --pad' if dial == 'lenspad' else ' --dial-ev --red --lens' if dial == 'lens' else ' --dial-ev --red' if dial == 'red' else ' --dial-ev --iso' if dial == 'iso' else ' --dial-ev --wake' if dial == 'wake' else ' --dial-ev' if dial else '') + (' --bia' if bia else '')
 
 
 def stage_pieces(stage):
@@ -1180,6 +1245,10 @@ def stage_pieces(stage):
 
 
 KNOWN_OUTPUTS = {  # stage builds whose emulator run passed (see FINDINGS)
+    'da3377a6ef5fdac453e5a531407b664b9cb9e4bdec98a75f01eae96ba3e965f9':
+        'dng --meta --serial --info --dial-ev --red --lens --pad --bia (--pad test build, 2026-12-13): bf802d12 '
+        '(v0.13.0) + UP / DOWN open the EV page (dial code + the `u` switch-table word); m8_lenstest --pad 69/0, '
+        'm8_savetest 77/0, m8_combotest 82/0, m8_evtest 260/0; flashed and camera-tested (owner, 2026-12-13: works)',
     'bf802d12ca51b0f64fa7e3375588420e45176cfb132e33c753c9645d816c6bb7':
         'dng --meta --serial --info --dial-ev --red --lens --bia (--lens test build 2, 2026-12-11): as 44b1bf32, but a '
         'Lens-page dial step that changes the pick makes Camera stats\' body request (command 0x33) so that resolve '
@@ -1494,9 +1563,13 @@ def main():
             if '--profiles' in args:
                 raise SystemExit('--lens does not combine with --profiles (both use 0x1531FC)')
             dial = 'lens'
+        if '--pad' in args:
+            if dial != 'lens':
+                raise SystemExit('--pad needs --dial-ev --red --lens')
+            dial = 'lenspad'
         bia = '--bia' in args
         screens = [a[2:] for a in args if a in ('--info', '--profiles')]
-        args = [a for a in args if a not in ('--dial-ev', '--wake', '--iso', '--red', '--lens', '--meta', '--serial', '--play', '--info', '--profiles', '--bia')]
+        args = [a for a in args if a not in ('--dial-ev', '--wake', '--iso', '--red', '--lens', '--pad', '--meta', '--serial', '--play', '--info', '--profiles', '--bia')]
         if len(screens) > 1 or len(args) != 3 or args[2] not in OPTION_PIECES:
             raise SystemExit(__doc__)
         screen = screens[0] if screens else None
