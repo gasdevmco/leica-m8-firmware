@@ -1426,7 +1426,7 @@ Goal: manual lens selection for uncoded lenses (owner's idea). Nothing built. Ad
   instead. Off still returns 0 inside Leica's code; a coded lens is never replaced; the reply to the
   body controller stays computed from the raw byte, so the M16C sees exactly what stock sends.
 
-### `--lens` test build (2026-12-11, built, not flashed)
+### `--lens` test builds (2026-12-11; build 2 `bf802d12…` camera-tested, reported 2026-12-13)
 
 Plan, owner's decisions, camera test plan: `docs/LENS_PLAN.md`.
 - **Pieces** (`DIAL_LENS_PIECES`, dial = 'lens'):
@@ -1446,6 +1446,35 @@ Plan, owner's decisions, camera test plan: `docs/LENS_PLAN.md`.
     as a coded one would.
   - Key handler as v0.12.0 for every key and state.
   - m8_savetest 77/0, m8_combotest 59/0, m8_evtest 260/0.
+- **Camera, 2026-12-11:** flashed `44b1bf32…`, uncoded 7Artisans 35 mm.
+  - Startup normal (owner).
+  - Frame lines: "In use" behaves as designed (owner: "framelines are good"), so Leica's frame-line
+    check works with a pick; no fallback needed.
+  - 14 JPG fine+RAW pairs (L1032770-783) with Summicron 35 f/2 picked: MakerNote 0x310 = 0x7A (code 30
+    "2.0/35; 11879/11882", frame bits 2) in JPG and DNG alike; m8_metacheck: 18/18 MakerNote tags and
+    AsShotNeutral == JPG on all 14. Lightroom shows "Summicron 35 f/2" (expected: the pick names
+    Leica's lens, not the mounted one).
+  - **Corners:** wall pair L1032788 (Summicron 35 f/2, code 6 "2.0/35; 11310/11311", 0x310 = 0x1A) /
+    L1032789 (None), same exposure. JPG corner / centre (R G B): top left 0.32 0.34 0.30 vs 0.25 0.30
+    0.29, left edge 0.62 0.62 0.61 vs 0.50 0.55 0.56, bottom right 0.41 0.42 0.40 vs 0.36 0.42 0.44: the
+    pick brightens the corners 10-25 % and removes the cyan cast (Blackfin OBJ runs on the picked lens).
+  - **Bug: a first pick lags.** Owner: after picking, "In use" stays None until INFO (Camera stats) is
+    opened. Cause: the status message 0x3F15C re-resolves only when the stored code differs from the
+    mount's (0x3F250: `(stored & 0xFC) == (raw & 0xFC)` → skip); uncoded and nothing applied yet = 0 == 0,
+    so nothing calls resolve. Camera stats' body request (0x3E238 → 0x3FFE4, command 0x33) ends in resolve
+    on the reply's LensCode (0x401C4) → our wrapper → L+8 changes → 0x3E504 posts 0x2B12 → applied. Once
+    a lens is applied the stored code ≠ 0, so later picks (and None) apply on the next status message.
+    Shots L1032784-787 (no lens in 0x310) were taken in that state.
+  - UV/IR / Off, power cycle: tested on build 2 (below).
+- **Test build 2** (fix, 2026-12-11) = **`bf802d12…`** (`build/test-lens2/m8-2_014-lens2-info-dial.upd`):
+  only the `lens` piece changes. `lens_step` (still 0x2BB7C) branches to `step_full` (0x2BCA4), which after
+  a changed pick makes Camera stats' body request (command 0x33, read; 64-byte reply buffer on its stack;
+  0x3FFE4 writes up to +0x3C). Unchanged pick (None + `c`, end of list): no request. Fixed addresses
+  (wrapper, vt_lens, neighbour, name_of, ctext) unchanged; 588 of 828 bytes. m8_lenstest 63/0 (stub fills
+  0x3C bytes; 76 requests for 76 changes), m8_savetest 77/0, m8_combotest 59/0, m8_evtest 260/0.
+  **Flashed and camera-tested (owner, reported 2026-12-13): "all seems to work"**: the pick applies
+  without INFO, plus the remaining LENS_PLAN steps (Lens Detection UV/IR / Off, power cycle). No new
+  files were sent for this build.
 - **Lens page "In use"** reads the resolved byte at [[0xD421C] + 0x95EC] (body-link object
   [0xD421C] + 0x50D0, as the "Objektiv Name" page reaches it at 0x63704).
 

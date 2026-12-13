@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Check every m8patch.py build (the base dng --meta, with --info and/or --dial-ev = 4 builds) against
+Check every m8patch.py build (the base dng --meta, with --info and/or --dial-ev [--lens] = 6 builds) against
 the rule
 "each piece tested on a camera" (README "Builds"; owner's decision 2026-11-02).
 
@@ -9,7 +9,7 @@ Each build is made through m8patch.build() -- the path a user runs -- and must:
   - differ from Option 1 (the RAW patch, camera-tested) only inside the regions of its pieces;
   - carry each piece byte-identical to the camera-tested build that introduced it
     (m8_dngpatch.TESTED_PIECES: dng 55264b11, info 32e6854e, profiles d7a17ef2, dial 1254b743,
-    dial iso 796ecbc6, meta 4359b04b);
+    dial iso 796ecbc6, meta 4359b04b, dial red 4cefacf1, bia 107ee469, serial b84e42a3, dial lens bf802d12);
   - keep the pieces' regions disjoint (info and profiles share infokey and overlap: never together).
 Behaviour of the combined code is tested by m8_infotest / m8_inforender / m8_evtest / m8_savetest.
 
@@ -49,8 +49,8 @@ def main():
         res.check(f'reference for {p}: contains the piece', set(names) <= set(d.build_pieces(*known[sha])), True)
     for p, (names, base_p, allowed, why) in d.WAIVED_PIECES.items():
         PIECES[p] = sorted(d.regions_of(names))
-    res.check('4 builds, the same in m8patch.TESTED', (len(d.BUILDS), sorted(d.BUILDS, key=str) == sorted(
-        [('dng', sc, dl, 'serial', True) for (_, sc, dl) in m8patch.TESTED], key=str)), (4, True))
+    res.check('6 builds, the same in m8patch.TESTED', (len(d.BUILDS), sorted(d.BUILDS, key=str) == sorted(
+        [('dng', sc, dl, 'serial', True) for (_, sc, dl) in m8patch.TESTED], key=str)), (6, True))
     for option, screen, dial, meta, bia in d.BUILDS:
         name = d.build_name(option, screen, dial, meta, bia)
         _, out, status = m8patch.build(stock, screen, dial)
@@ -59,7 +59,7 @@ def main():
         res.check(f'{name}: == m8_dngpatch.build_file', out == d.build_file(stock, option, screen, dial, meta, bia)[1],
                   True)
         pieces = (['serial'] if meta == 'serial' else ['meta'] if meta else ['dng'] if option == 'dng' else []) + ([screen] if screen else []) + \
-            (['dial red'] if dial == 'red' else ['dial iso'] if dial == 'iso' else ['dial'] if dial else []) + \
+            (['dial lens'] if dial == 'lens' else ['dial red'] if dial == 'red' else ['dial iso'] if dial == 'iso' else ['dial'] if dial else []) + \
             (['bia'] if bia else [])
         regions = [r for p in pieces for r in PIECES[p]]
         res.check(f'{name}: pieces\' regions disjoint', len(regions), len(set(regions)))

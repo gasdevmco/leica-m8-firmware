@@ -3,6 +3,32 @@
 Versions of this project (not Leica firmware versions). Every build is for Leica M8 firmware **2.014**.
 Hashes are the SHA-256 of the file `m8patch.py` writes; if yours differs, don't flash it.
 
+## v0.13.0 — 2026-12-13
+
+- **New add-on `--lens` (with `--dial-ev`): manual lens choice for uncoded lenses**, like the M9's.
+  A third dial page (DOWN from ISO) picks a lens from Leica's own table; the camera then treats an
+  uncoded lens as that lens: Leica MakerNote lens type in the JPG and the DNG (Lightroom's lens
+  profile), and Leica's JPG vignetting / cyan-corner correction (Auto + UV/IR selects the UV/IR set).
+  "In use" shows what the next shot gets. A coded lens always wins, Lens Detection Off ignores the
+  pick, Leica's frame-line check stays on, and the pick is cleared at power-off (nothing is saved).
+- `--info --dial-ev --lens` (`bf802d12…`) was flashed and camera-tested (author's M8, uncoded 7Artisans
+  35 mm with Summicron 35 f/2 picked: lens in the files, JPG corners 10–25 % brighter without the cyan
+  cast). An earlier test build (`44b1bf32…`, not offered) applied a first pick only after INFO was opened.
+- The four builds without `--lens` are unchanged from v0.12.0.
+- Developers: `tools/asm/m8_lens.s` (wrapper over Leica's resolve 0x3E56C, list logic; in `bf_ldrcomp`),
+  `tools/asm/m8_lenspage.s` (the page; in `bf_checktrans`), `tools/asm/m8_infoeviso_lens.s` (the dial
+  pages with a third page), piece `dial lens` (`m8_dngpatch … --dial-ev --red --lens`),
+  `tools/m8_lenstest.py`; plan and test record in `docs/LENS_PLAN.md`, FINDINGS "Lens byte path in the PXA".
+
+| Build | SHA-256 | On a camera |
+|---|---|---|
+| the build | `cde20bdb5545db8ed57a423026cebfe9bfe4f93beca70cdcec02f7deb642d75f` | pieces |
+| + `--info` | `a13c79b5b4a884849325296cdfa181a1336746699a8025cef73217fe49343890` | pieces |
+| + `--dial-ev` | `e3e8d213bc27a1d089bed2f3e18b68133d31d4ee0554b5a5e45d569f383d4591` | pieces |
+| + `--info --dial-ev` | `b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed` | exact file (2026-12-11) |
+| + `--dial-ev --lens` | `e4c3cbb99d9cd435647a29003cd17f65cb9fb6df56a0049e66fb3a5a00a69596` | pieces |
+| + `--info --dial-ev --lens` | `bf802d12ca51b0f64fa7e3375588420e45176cfb132e33c753c9645d816c6bb7` | exact file (2026-12-13) |
+
 ## v0.12.0 — 2026-12-11
 
 - **The DNG carries the body serial number** in the standard tags BodySerialNumber (EXIF) and

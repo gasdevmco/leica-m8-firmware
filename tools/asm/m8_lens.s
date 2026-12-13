@@ -14,7 +14,8 @@
 @          instruction is `mov ip, sp`). Reads: the state byte. Writes: nothing.
 @ 0x2BB24  vt_lens: the dial pages' method table with the Lens content (copy of vt_iso otherwise).
 @ 0x2BB7C  lens_step(key): `w` next lens, `c` previous, in table order, "None" before the first;
-@          clamped at both ends. Writes only the state byte.
+@          clamped at both ends. Writes only the state byte; on a change it makes Camera stats' body
+@          request (command 0x33, a read) so that Leica's resolve applies the pick at once.
 @ 0x2BBB8  neighbour(code, dir), name_of(code), ctext(y, str, colour | font): used by the Lens page
 @          (m8_lenspage.s, in bf_checktrans 0x2B4B0), which draws the list around the pick, the lens in
 @          use and Lens Detection.
@@ -41,6 +42,8 @@
     .equ CONTENT,    0x0002B4B8     @ m8_lenspage.s: content_lens
     .equ TWIDTH,     0x00099C0C     @ (str, font) -> width + 1
     .equ F3,         0x30000
+    .equ BODY_DATA,  0x0003E238     @ (body link, dest) -> 0 = ok: command 0x33 (as m8_infostats.s)
+    .equ P_CTX2,     0x000D421C
 
 .macro fcall addr
     mov     lr, pc
@@ -80,21 +83,10 @@ vt_lens:                            @ vt_iso with the Lens content
     .word   0xCD370, 0xCD374, TITLE, CONTENT, 0, 0
 
     .org    0x98                    @ = 0x2BB7C
-lens_step:                          @ (key)
-    push    {r4, lr}
-    ldr     r4, =STATE
-    cmp     r0, #'w'
-    movne   r1, #-1
-    moveq   r1, #1
-    ldrb    r0, [r4]
-    mov     r0, r0, lsr #2
-    lcall   neighbour
-    cmn     r0, #1
-    beq     9f                      @ no lens that way: stays
-    lcall   pick_byte
-    strb    r0, [r4]
-9:  pop     {r4, pc}
+lens_step:                          @ (key): fixed address for the dial code; the body is step_full
+    b       step_full
 
+    .org    0xD4                    @ = 0x2BBB8 (neighbour, name_of, ctext: fixed for the Lens page)
 neighbour:                          @ (code, dir +1/-1) -> next valid code that way, 0 (None) below the
     mov     r2, r0                  @ first, -1 past the last
 1:  add     r2, r2, r1
@@ -159,7 +151,34 @@ ctext:                              @ (y, str, colour | font << 16): centred; fo
     fcall   TEXT_D
     pop     {r4-r6, pc}
 
-    .ltorg
+step_full:                          @ (key) `w` next lens, `c` previous
+    push    {r4, r5, r6, lr}
+    sub     sp, sp, #64             @ reply buffer for the body request (0x3FFE4 writes up to +0x3C)
+    ldr     r4, =STATE
+    cmp     r0, #'w'
+    movne   r1, #-1
+    moveq   r1, #1
+    ldrb    r5, [r4]
+    mov     r0, r5, lsr #2
+    lcall   neighbour
+    cmn     r0, #1
+    beq     9f                      @ no lens that way: stays
+    lcall   pick_byte
+    strb    r0, [r4]
+    cmp     r0, r5
+    beq     9f                      @ unchanged (None, `c`): no request
+    @ Apply the pick now. The status message re-resolves only when the stored code differs from the
+    @ mount's (0x3F250), so with an uncoded lens and nothing picked yet a new pick would wait for the
+    @ next resolve. Camera stats' body request (command 0x33, a read; as INFO, 0x60FC0) ends in Leica's
+    @ resolve on the reply's lens code (0x401C4), which our wrapper turns into the pick.
+    ldr     r0, =P_CTX2
+    ldr     r0, [r0]
+    add     r0, r0, #0x5000
+    add     r0, r0, #0xC0
+    mov     r1, sp
+    fcall   BODY_DATA               @ result ignored (busy / no reply: applied at the next resolve)
+9:  add     sp, sp, #64
+    pop     {r4, r5, r6, pc}
 
     .ltorg
 

@@ -1,9 +1,10 @@
 # leica-m8-firmware
 
-> **Current version: [v0.12.0](https://github.com/gasdevmco/leica-m8-firmware/releases/tag/v0.12.0).**
-> The DNG now carries the body serial number. v0.11.0 fixed a hang after long exposures
-> ([#8](https://github.com/gasdevmco/leica-m8-firmware/issues/8)). `--info --dial-ev` (`b84e42a3…`) was flashed
-> and tested on the author's camera on 2026-12-11.
+> **Current version: [v0.13.0](https://github.com/gasdevmco/leica-m8-firmware/releases/tag/v0.13.0).**
+> New add-on `--lens`: pick an uncoded lens from Leica's list on the camera, as the M9 can. v0.12.0 put
+> the body serial number in the DNG; v0.11.0 fixed a hang after long exposures
+> ([#8](https://github.com/gasdevmco/leica-m8-firmware/issues/8)). `--info --dial-ev --lens` (`bf802d12…`) was
+> flashed and tested on the author's camera (2026-12-13).
 > Open questions are listed under [Known limitations](#known-limitations).
 > Forks are welcome under the [license](#license). Never add Leica firmware files to a fork.
 
@@ -22,6 +23,9 @@ Optional add-ons:
 - **INFO shows Camera stats** (`--info`, experimental): shutter count, battery, temperature and lens code.
 - **Exposure compensation and ISO on the rear dial** (`--dial-ev`): turn the dial in shooting mode
   instead of going through the SET menu; UP/DOWN switch between the two.
+- **Manual lens choice for uncoded lenses** (`--lens`, with `--dial-ev`): a third dial page to pick
+  the mounted lens from Leica's own list, so the camera treats it as coded (lens in the files, JPG
+  corner correction).
 
 > **Status: tested on the author's camera; the DNG writer also on a second M8.** Every part runs on
 > the author's M8 with firmware 2.014, and the DNG writer with and without `--dial-ev` was tested
@@ -151,6 +155,35 @@ alt="Exposure compensation page at +1 EV with a scale from -3 to +3, and the ISO
 
 It combines with `--info`. Tested on the author's camera and, with the DNG writer, on a second M8.
 
+### Add-on: Manual lens choice (`--lens`, with `--dial-ev`)
+
+The M8 reads a 6-bit code from the lens mount to know which lens is on. Uncoded lenses (older Leica
+lenses, most other makers) report nothing, so the camera skips its JPG corner correction and writes
+"no lens" in the files. Like the M9's manual lens menu, `--lens` adds a third page to the dial
+overlay (DOWN from the ISO page): the dial walks through the lenses in Leica's own table, named as the
+camera names them (focal length, aperture and Leica order numbers, e.g. `1.4/50; 11868/11856`).
+
+<p align="center"><img src="docs/assets/lens.png" width="640"
+alt="Lens page with 1.4/50 picked and in use, Lens detection Auto; the same page with Lens detection Off, in use None"></p>
+<p align="center"><sub>Rendered in the emulator with the camera's own drawing routines and fonts
+(<code>tools/m8_lenstest.py</code>), 2× size.</sub></p>
+
+- **"In use"** shows the lens the next shot gets. The picked lens then goes through Leica's own code,
+  as a coded lens would: it is written in the JPG's and the DNG's Leica MakerNote, so Lightroom picks
+  its lens profile, and the JPG gets Leica's vignetting and cyan-corner correction for that lens
+  (Lens Detection *Auto + UV/IR* selects Leica's set for a UV/IR filter). The DNG's pixels are never
+  corrected, as in stock.
+- It needs **Lens Detection** (SET menu) on *Auto* or *Auto + UV/IR*; with *Off* the pick has no
+  effect and the page says so. A coded lens always wins over the pick. The camera still checks the
+  mount's frame-line position: a picked lens with other frame lines than the mounted one is not used
+  ("In use: None").
+- The pick is kept until power-off (nothing is saved to the camera's settings) and starts at *None*.
+- Lightroom shows the name of the lens you picked, not of the lens mounted: pick the Leica lens
+  closest to yours. On the author's camera, a 7Artisans 35 mm with *Summicron 35 f/2* picked got
+  10–25 % brighter JPG corners without the cyan cast.
+
+Tested on the author's camera (`--info --dial-ev --lens`, 2026-12-13).
+
 ## Requirements
 
 - A Leica M8 running firmware **2.014**, the only version these patches are made and tested for.
@@ -178,14 +211,16 @@ Download or clone this repository, then run, with the path to your stock file:
 ```sh
 python3 m8patch.py ~/Downloads/m8-2_014.upd                      # the build
 python3 m8patch.py ~/Downloads/m8-2_014.upd --info --dial-ev     # with both add-ons
+python3 m8patch.py ~/Downloads/m8-2_014.upd --info --dial-ev --lens   # + manual lens choice
 ```
 
-`--info` and `--dial-ev` can be used alone or together. The script:
+`--info` and `--dial-ev` can be used alone or together; `--lens` needs `--dial-ev`. The script:
 
 - only reads your stock file and never changes it;
 - refuses anything that isn't Leica's unmodified 2.014 file;
 - writes the result to `build/m8-2_014-patched.upd` (with add-ons: `…-patched-info.upd`,
-  `…-patched-dial.upd`, `…-patched-info-dial.upd`). It never overwrites an existing file;
+  `…-patched-dial.upd`, `…-patched-info-dial.upd`, `…-patched-dial-lens.upd`,
+  `…-patched-info-dial-lens.upd`). It never overwrites an existing file;
   `--out-dir DIR` writes somewhere else;
 - writes it only if it is byte-identical to one of the builds below, and prints its SHA-256, whether
   that exact file was tested on a camera, and the next steps.
@@ -193,10 +228,10 @@ python3 m8patch.py ~/Downloads/m8-2_014.upd --info --dial-ev     # with both add
 ### Builds
 
 Each build is made of pieces: the RAW patch with the DNG writer (with the serial number) and the `.BIA` fix
-(always), Camera stats and the dial.
+(always), Camera stats, the dial and the Lens page.
 **Every piece has been tested on a camera.** The pieces live in separate parts of the firmware and
 don't touch each other, so a build contains each piece's code byte for byte as it was tested;
-`tools/m8_combotest.py` checks this for all four builds, and the emulator tests run each of them.
+`tools/m8_combotest.py` checks this for all six builds, and the emulator tests run each of them.
 Builds marked *exact* were also flashed as that exact file.
 
 | Build (2.014) | SHA-256 | On a camera |
@@ -205,12 +240,14 @@ Builds marked *exact* were also flashed as that exact file.
 | + `--info` | `a13c79b5b4a884849325296cdfa181a1336746699a8025cef73217fe49343890` | pieces |
 | + `--dial-ev` | `e3e8d213bc27a1d089bed2f3e18b68133d31d4ee0554b5a5e45d569f383d4591` | pieces |
 | + `--info --dial-ev` | `b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed` | exact (2026-12-11) |
+| + `--dial-ev --lens` | `e4c3cbb99d9cd435647a29003cd17f65cb9fb6df56a0049e66fb3a5a00a69596` | pieces |
+| + `--info --dial-ev --lens` | `bf802d12ca51b0f64fa7e3375588420e45176cfb132e33c753c9645d816c6bb7` | exact (2026-12-13) |
 
 *Pieces*: each piece was flashed and tested on a camera inside an earlier build: the DNG writer
 with white balance in `4359b04b…` (2026-11-05/06) and with the serial number in `b84e42a3…` (2026-12-11), Camera stats in `32e6854e…` (2026-10-23), the
 dial (EV + ISO) in `796ecbc6…` (2026-11-06), its Leica-red colour in `4cefacf1…` (2026-12-05) and the
-`.BIA` fix in `107ee469…` (2026-12-11), see [CHANGELOG](CHANGELOG.md). `b84e42a3…` (`--info --dial-ev`)
-is the build on the author's camera.
+`.BIA` fix in `107ee469…` (2026-12-11), the dial with the Lens page in `bf802d12…` (2026-12-13), see
+[CHANGELOG](CHANGELOG.md). `bf802d12…` (`--info --dial-ev --lens`) is the build on the author's camera.
 If you flash one of these builds, please report how it went
 (add-ons, SHA-256) in an issue.
 
@@ -229,7 +266,8 @@ file built with an earlier version can still be checked.
 5. After the restart: SET → Compression → **JPG fine+RAW**. Take a test shot and open its `.RAW` in
    Lightroom: White Balance "As Shot" should look like the JPG. With `--info`, press INFO in
    shooting mode: Camera stats appears, INFO or SET closes it. With `--dial-ev`, turn the rear dial
-   in shooting mode (first click opens the page), then UP/DOWN for ISO.
+   in shooting mode (first click opens the page), then UP/DOWN for ISO. With `--lens`, DOWN twice
+   opens the Lens page.
 
 ## Safety and recovery
 
@@ -240,7 +278,8 @@ from the RAW writer's last block, plus one changed branch in the file-save routi
 mode the RAW asks the image processor for the white balance first, as a DNG does in stock DNG+JPG
 mode. `--info` adds the INFO screen (reached through one changed branch), and `--dial-ev` adds the
 dial code (two changed branches in the key handler plus one entry of the screen's event table, for
-its 2-second close).
+its 2-second close). `--lens` adds the Lens page to the dial code, and sends the camera's four
+calls of its lens-resolve routine through a small wrapper.
 Everything else stays byte-identical: the bootloader (RedBoot, not in the update file at all), the
 SD-card updater, the rest of the startup code and of settings load/save, and every other part of
 the update file (DSP, FPGA, body controller, fonts, lens table). The patch scripts check this
@@ -252,7 +291,12 @@ service menu does, draws with the camera's own drawing routines, and changes no 
 keys while its page is open); it changes exposure compensation with the camera's own routine for it
 and ISO with the same three steps the SET menu uses, so both settings update the same way as from
 the menu (and like the menu, the camera saves them at power-off), and shows them with the same
-screen mechanism as `--info`.
+screen mechanism as `--info`. The `--lens` wrapper is the only new code that also runs at
+start-up (the body controller reports the lens then): with no lens picked, which is always the
+case after power-on, it passes the camera's own values through unchanged (emulator-checked for
+every possible lens byte); with a pick it only replaces the "uncoded" code. The Lens page writes
+only its own pick, which is lost at power-off, and asks the body controller for the same (read-only)
+data the Camera stats screen shows, so that the camera applies the pick at once.
 
 **Rolling back.** The updater accepts the same or an older version, so flashing the stock
 `m8-2_014.upd` from the card returns the camera to stock. This relies on the patched firmware
@@ -280,7 +324,7 @@ camera to Leica for service, reflash stock.
 - **Black level** follows the ISO (92 at ISO 160, doubling per step to 1472 at ISO 2500, the rule
   from Arvid Kuehl's m8raw2dng, confirmed on the author's camera). One value for all four colour
   channels; whether green needs a slightly higher value is still open.
-- **Not included yet:** lens name and an embedded preview.
+- **Not included yet:** an embedded preview. The lens is in the Leica MakerNote only (no EXIF LensModel).
 - **`.BIA` dark frames** (written for long exposures) also get the TIFF header bytes, but no DNG tags.
   Converters that skip the header, such as m8raw2dng2, aren't affected.
 - **Firmware 2.014 only.** Other versions haven't been tested, and the scripts refuse them.
@@ -290,8 +334,12 @@ camera to Leica for service, reflash stock.
 - **`--dial-ev`:** the values show on the rear screen only, not in the viewfinder (Leica's own,
   unfinished version of this feature would have used the viewfinder display, but the body controller
   never enables it). The page always opens on exposure compensation.
-- **Of the four v0.12.0 builds only `--info --dial-ev` (`b84e42a3…`) has been flashed as that exact
-  file** (2026-12-11). The other three are made of the same camera-tested pieces (see [Builds](#builds)).
+- **`--lens`:** EXIF FocalLength stays 0 for a picked lens (no stock code writing it was found; untested
+  with coded lenses, which the author doesn't have). The list holds only the lenses in Leica's 2.014
+  table, in table order.
+- **Of the six v0.13.0 builds, `--info --dial-ev` (`b84e42a3…`, v0.12.0) and `--info --dial-ev --lens`
+  (`bf802d12…`) have been flashed as those exact files.** The others are made of the same camera-tested
+  pieces (see [Builds](#builds)).
 
 ## Work in progress: picture profiles
 
@@ -358,6 +406,11 @@ analysis with Capstone and Ghidra, then checked in an emulator and on the camera
   calls Leica's EV step, or for ISO does what the SET menu does (working profile, store the value,
   post "settings changed", which sends it to the body). The dialog's own timer, re-aimed through one
   entry of the screen's event table, closes it after 2 seconds.
+- **Manual lens (`--lens`):** the four calls of the firmware's lens-resolve routine (mount byte →
+  lens used) go to a wrapper that substitutes the picked lens only when the mount reports code 0;
+  Leica's routine then does the rest (Lens Detection Off, frame-line check, notifying the image
+  pipeline). The Lens page is a third page of the dial dialog; its code sits in two more unused
+  debug commands (`bf_ldrcomp`, `bf_checktrans`). Details: [`docs/LENS_PLAN.md`](docs/LENS_PLAN.md).
 
 Every address, offset and decision, with the evidence for it, is in
 [`docs/FINDINGS.md`](docs/FINDINGS.md). The design, staging and risk assessment are in
@@ -370,7 +423,7 @@ they relate to the camera's JPG curves, is in [`docs/RAW_PROFILES.md`](docs/RAW_
 
 - `tools/m8_rawpatch.py` builds the RAW patch alone (Option 1 of earlier versions). `--no-menu`
   keeps the hidden button sequence for selecting RAW but still makes the choice stick.
-- `tools/m8_dngpatch.py` builds from pieces: the offered builds as `dng --meta [--info] [--dial-ev]`,
+- `tools/m8_dngpatch.py` builds from pieces: the offered builds as `dng --meta --serial [--info] [--dial-ev --red [--lens]] --bia`,
   and every earlier combination (`raw-menu`, `dng` without `--meta`, `--profiles`). It prints every
   changed instruction and checks that nothing outside the pieces' declared regions changed. Each
   piece's camera test is recorded in `TESTED_PIECES`.
@@ -401,11 +454,12 @@ at the end and prints little before that, so a long silence is normal.
 |---|---|---|
 | `m8_emutest.py` | the RAW patch: settings loader and SET menu | ~1 s |
 | `m8_savetest.py --build dng --meta` | one build through the save path | ~2.5 min |
-| `m8_savetest.py` | the 4 builds + the diagnostic builds, all variants | ~10 min |
+| `m8_savetest.py` | the 6 builds + the diagnostic builds, all variants | ~15 min |
 | `m8_infotest.py` | INFO builds: key handling, every key in every GUI state | ~10 s |
 | `m8_inforender.py` | INFO screens: rendered with the camera's drawing code (PNG) | ~2 s |
 | `m8_evtest.py` | `--dial-ev` builds (EV, wake, EV + ISO): key handling in every GUI state, page keys, ISO step, close timer, Leica's EV step, screens | ~50 s |
-| `m8_combotest.py` | the 4 `m8patch.py` builds: hashes, each piece byte-identical to its camera-tested build | ~4 s |
+| `m8_lenstest.py` | `--lens`: the wrapper on Leica's real resolve routine (every lens byte), key handling, Lens page keys and steps, timer, screens | ~17 s |
+| `m8_combotest.py` | the 6 `m8patch.py` builds: hashes, each piece byte-identical to its camera-tested build | ~5 s |
 | `m8_metacheck.py` | camera files: DNG white balance and MakerNote vs the JPG (plain Python) | ~1 s |
 
 `m8_savetest.py` runs the real store routine, DMA handler, ring buffer and RAW writer. It models the
@@ -425,7 +479,7 @@ names. `m8_emutest.py` needs the RAW-patch build at `firmware/patched/m8-2_014.u
 | `CHANGELOG.md` | Versions of this project, with the hash of every build ever offered |
 | `tools/m8_rawpatch.py` | Persistent-RAW patch (2.014) |
 | `tools/m8_dngpatch.py` | Builds from pieces (same flags as `m8patch.py`; diagnostic builds via `--stage N`), with region and hash checks |
-| `tools/asm/` | Assembly source of the new code (DNG: `m8_header.s`, `m8_dngmeta.s`, earlier `m8_dnghook.s`; INFO and dial: `m8_info*.s`) |
+| `tools/asm/` | Assembly source of the new code (DNG: `m8_header.s`, `m8_dngmeta.s`, earlier `m8_dnghook.s`; INFO and dial: `m8_info*.s`; lens: `m8_lens.s`, `m8_lenspage.s`) |
 | `tools/m8_profile.py`, `tools/ncp.py`, `tools/m8_curvesim.py` | Picture profiles (work in progress): .LUT builder, Nikon .NCP reader, curve preview |
 | `tools/m8_asm.py` | Assembles one source with clang and checks it against the frozen bytes |
 | `tools/m8_wrapdng.py` | Desktop RAW → DNG wrapper; the reference for the in-camera file and its tag template |

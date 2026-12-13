@@ -11,9 +11,10 @@ m8_rawpatch.py; the result must be Option 1, the flashed build f6589c41...), the
   dial     --dial-ev (ev, ev key, ev held, ev timer)
   meta     --meta, dng only (tiff, meta, meta code, meta hook, meta fetch instead of dng's pieces)
 
-m8patch.py offers 4 builds (BUILDS, since 2026-11-06, owner's decision): one base = dng --meta
+m8patch.py offers 6 builds (BUILDS, since 2026-11-06, owner's decision): one base = dng --meta
 (persistent RAW + in-camera DNG + white balance and MakerNote) + --bia (PLAY skips .BIA, since
-v0.11.0) + --serial (body serial number in the DNG, since v0.12.0), with --info and/or --dial-ev.
+v0.11.0) + --serial (body serial number in the DNG, since v0.12.0), with --info and/or --dial-ev,
+and --lens with --dial-ev (manual lens for uncoded lenses, since v0.13.0).
 Every combination ever offered (ALL_BUILDS: 12 up to v0.6.0, plus 6 --meta in v0.7.0) can still be
 built; the camera-tested references are among them. Each piece has been tested on a camera
 (TESTED_PIECES: the flashed build and date); a build may ship when all its pieces are camera-tested
@@ -666,14 +667,17 @@ LENS_CODE = bytes.fromhex(
     '0000a0e31eff2fe1fc0011e30700001a1cc09fe500c0dce500005ce30300000a030011e30c10a00103c0cc130c108111'
     '00f09fe5fc3115006ce50300000000004cd30c0054d30c005cd30c0064d30c00d0a809006c1e0d00b41e0d007ca40900'
     '6cd30c00ac050600f0a8090060c50200d8ac090068ad09006cad09006003040070d30c0074d30c00fcc20200b8b40200'
-    '000000000000000010402de91c419fe5770050e30010e0130110a0030000d4e52001a0e10fe0a0e1050000ea010070e3'
-    '0200000a0fe0a0e1110000ea0000c4e51080bde80020a0e1012082e0000052e30000a0d31eff2fd13f0052e30000e083'
-    '1eff2f814830a0e3c4c09fe592c323e0183093e5000053e3f2ffff0a0200a0e11eff2fe10010b0e11eff2f014830a0e3'
-    '9cc09fe591c323e0183093e5033003e2010183e11eff2fe1000050e384009f051eff2f014830a0e374c09fe593c020e0'
-    '1d0080e21eff2fe170402de90040a0e10150a0e10260a0e10500a0e12618a0e10fe0a0e150f09fe54b0f50e30500009a'
-    'ff68c6e3036886e30500a0e10310a0e30fe0a0e130f09fe5050d60e2c000a0e1000050e30000a0b30410a0e10520a0e1'
-    '0630a0e10fe0a0e110f09fe57080bde8fc311500907d0d00b8bc02000c9c090028c202004e6f6e65000000a0')
-LENS_CODE_SHA = 'cc068f4981790e3d719c63cba64ea8a6ee9d8ae4a096d4d240c4cee9bb8e0ffd'
+    '0000000000000000480000ea000000000000000000000000000000000000000000000000000000000000000000000000'
+    '00000000000000000000000000000000000000000020a0e1012082e0000052e30000a0d31eff2fd13f0052e30000e083'
+    '1eff2f814830a0e328c19fe592c323e0183093e5000053e3f2ffff0a0200a0e11eff2fe10010b0e11eff2f014830a0e3'
+    '00c19fe591c323e0183093e5033003e2010183e11eff2fe1000050e3e8009f051eff2f014830a0e3d8c09fe593c020e0'
+    '1d0080e21eff2fe170402de90040a0e10150a0e10260a0e10500a0e12618a0e10fe0a0e1b4f09fe54b0f50e30500009a'
+    'ff68c6e3036886e30500a0e10310a0e30fe0a0e194f09fe5050d60e2c000a0e1000050e30000a0b30410a0e10520a0e1'
+    '0630a0e10fe0a0e174f09fe57080bde870402de940d04de268409fe5770050e30010e0130110a0030050d4e52501a0e1'
+    '0fe0a0e1baffffea010070e30b00000a0fe0a0e1c6ffffea0000c4e5050050e10600000a30009fe5000090e5050a80e2'
+    'c00080e20d10a0e10fe0a0e11cf09fe540d08de27080bde8907d0d0028bd02000c9c090028c20200fc3115001c420d00'
+    '38e203004e6f6e65000000a0')
+LENS_CODE_SHA = '3c45ee234183d981b8e6cd66656959a00722a728954ad3df47a87322b12677bb'
 LENS_PAGE_CODE = bytes.fromhex(
     '0000a0e31eff2fe1f0412de940d04de26c419fe50040d4e52441a0e10400a0e10010e0e3000054e30800000a0fe0a0e1'
     '50f19fe50fe0a0e14cf19fe50010a0e12400a0e344219fe50fe0a0e140f19fe50a00a0e34010a0e34b2fa0e32830a0e3'
@@ -1086,7 +1090,8 @@ DIAL_WAKE_PIECES = ['ev wake', 'ev key', 'ev held', 'ev timer']
 DIAL_ISO_PIECES = ['ev iso', 'ev iso key', 'ev iso held', 'ev iso timer']
 # --dial-ev --red (dial = 'red', offered since v0.10.0): DIAL_ISO_PIECES with the Leica-red colours
 DIAL_RED_PIECES = ['ev red', 'ev iso key', 'ev iso held', 'ev iso timer']
-# --dial-ev --red --lens (dial = 'lens', test build 2026-12-11): the red dial pages + Lens page + resolve wrapper
+# --dial-ev --red --lens (dial = 'lens', camera-tested bf802d12, offered since v0.13.0): the red dial pages +
+# Lens page + resolve wrapper
 DIAL_LENS_PIECES = ['ev lens', 'ev iso key', 'ev iso held', 'ev lens timer', 'lens', 'lens page'] + list(LENS_SITES)
 # --bia (issue #8): PLAY skips .BIA as .RAW; camera-tested 2026-12-11 (107ee469); in every offered build since v0.11.0
 BIA_PIECES = ['bia skip'] + list(BIA_SITES)
@@ -1098,7 +1103,8 @@ ALL_BUILDS = ([(o, sc, dl, False) for o in ('raw-menu', 'dng') for sc in (None, 
               [('dng', sc, 'iso', True) for sc in (None, 'info')] +         # v0.9.0: --dial-ev = EV + ISO pages
               [('dng', sc, 'red', True) for sc in (None, 'info')] +         # v0.10.0: the same in Leica red
               [('dng', sc, dl, True, True) for sc in (None, 'info') for dl in (False, 'red')] +   # v0.11.0: + --bia
-              [('dng', sc, dl, 'serial', True) for sc in (None, 'info') for dl in (False, 'red')])   # v0.12.0: + --serial
+              [('dng', sc, dl, 'serial', True) for sc in (None, 'info') for dl in (False, 'red')] +  # v0.12.0: + --serial
+              [('dng', sc, 'lens', 'serial', True) for sc in (None, 'info')])   # v0.13.0: --dial-ev --lens
 # Offered since 2026-11-06 (owner's decision): one base (raw-menu + dng + --meta), add-ons --info, --dial-ev.
 # --profiles is out until the picker is reworked (work in progress); raw-menu and dng without --meta too.
 # v0.9.0 (2026-11-06): --dial-ev is the EV + ISO version (pieces ev iso*; first click only opens the page).
@@ -1108,9 +1114,13 @@ ALL_BUILDS = ([(o, sc, dl, False) for o in ('raw-menu', 'dng') for sc in (None, 
 # (owner's decision); 107ee469 = dng --meta --info --dial-ev --red --bia, flashed and camera-tested.
 # v0.12.0 (2026-12-11): the body serial number in the DNG (--serial) is part of every offered build too
 # (owner's decision); b84e42a3 = dng --meta --serial --info --dial-ev --red --bia, flashed and camera-tested.
-BUILDS = [('dng', sc, dl, 'serial', True) for sc in (None, 'info') for dl in (False, 'red')]
+# v0.13.0 (2026-12-13): --lens (manual lens for uncoded lenses, a third dial page; needs --dial-ev) as an
+# add-on (owner's decision); bf802d12 = dng --meta --serial --info --dial-ev --red --lens --bia, flashed and
+# camera-tested. 6 builds.
+BUILDS = ([('dng', sc, dl, 'serial', True) for sc in (None, 'info') for dl in (False, 'red')] +
+          [('dng', sc, 'lens', 'serial', True) for sc in (None, 'info')])
 # Flashed, camera-tested builds that were never offered: (option, screen, dial, meta, bia)
-TEST_BUILDS = [('dng', 'info', 'lens', 'serial', True)]   # --lens test build (2026-12-11), not offered
+TEST_BUILDS = []   # the --lens test build (2026-12-11) is offered since v0.13.0 (in BUILDS)
 # piece -> (pieces, flashed build it was camera-tested in, date)
 TESTED_PIECES = {
     'raw-menu': ([], 'f6589c41a583d1a44fbce77c4acda707640d255acec97a0d2e1ac829c2e70396', '2026-10-19'),
@@ -1125,6 +1135,8 @@ TESTED_PIECES = {
     'dial red': (DIAL_RED_PIECES, '4cefacf137a8013c69d0400a1393d3667f369fdfa4e601ecb38dd3a55286376b', '2026-12-05'),
     'bia': (BIA_PIECES, '107ee4691e64b9b9f56efb9ef23b88f617975a991b80ca9b9adc4e289b75200e', '2026-12-11'),
     'serial': (SERIAL_PIECES, 'b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed', '2026-12-11'),
+    # replaces 'dial red' (the red dial pages + a third page; ev_key / ev_held as red, ev_timer moved)
+    'dial lens': (DIAL_LENS_PIECES, 'bf802d12ca51b0f64fa7e3375588420e45176cfb132e33c753c9645d816c6bb7', '2026-12-13'),
 }
 # Pieces shipped without their own camera test by the owner's explicit decision: piece -> (pieces, the
 # camera-tested piece it changes, the only addresses allowed to differ from it, reason). Empty since
@@ -1168,10 +1180,16 @@ def stage_pieces(stage):
 
 
 KNOWN_OUTPUTS = {  # stage builds whose emulator run passed (see FINDINGS)
+    'bf802d12ca51b0f64fa7e3375588420e45176cfb132e33c753c9645d816c6bb7':
+        'dng --meta --serial --info --dial-ev --red --lens --bia (--lens test build 2, 2026-12-11): as 44b1bf32, but a '
+        'Lens-page dial step that changes the pick makes Camera stats\' body request (command 0x33) so that resolve '
+        'applies it at once; m8_lenstest 63/0, m8_savetest 77/0, m8_combotest 59/0, m8_evtest 260/0; flashed and camera-tested '
+        '(owner, reported 2026-12-13: all works)',
     '44b1bf32dae5a0cf07521210cbdf3e2565fcb1753e4a82d5cfbeb7d653e73359':
         'dng --meta --serial --info --dial-ev --red --lens --bia (--lens test build, 2026-12-11): b84e42a3 (v0.12.0) + '
         'resolve wrapper, Lens page (bf_ldrcomp, bf_checktrans) and a third dial page; m8_lenstest 62/0, m8_savetest 77/0, '
-        'm8_combotest 59/0, m8_evtest 260/0; not flashed',
+        'm8_combotest 59/0, m8_evtest 260/0; flashed 2026-12-11: pick in MakerNote 0x310 and JPG corners OK, but a first '
+        'pick with an uncoded lens waits for the next resolve (fixed in bf802d12)',
     '107ee4691e64b9b9f56efb9ef23b88f617975a991b80ca9b9adc4e289b75200e':
         'dng --meta --info --dial-ev --red --bia (issue #8 test build, 2026-12-11): 4cefacf1 + bufstat and the '
         'five RAW checks only; skip_raw emulated 8/0, m8_combotest 51/0; flashed and camera-tested 2026-12-11 '

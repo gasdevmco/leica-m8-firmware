@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Emulator test of `--lens` (docs/LENS_PLAN.md): the test build `dng --meta --serial --info --dial-ev
---red --lens --bia` (m8_dngpatch.TEST_BUILDS) against the same build without --lens (v0.12.0).
+--red --lens --bia` (camera-tested bf802d12, offered since v0.13.0) against the same build without --lens (v0.12.0).
 
   0. Sources reassemble to the frozen bytes; the fixed addresses each part uses of the others match the
      symbols; the entries are stubs; vt_lens = vt_iso except the content; the lens build differs from
@@ -48,6 +48,7 @@ EVL_SRC, RED_SRC = os.path.join(ASM, 'm8_infoeviso_lens.s'), os.path.join(ASM, '
 LO, HI = d.REGIONS['ldrcomp']
 PLO, PHI = d.REGIONS['checktrans']
 ELO, EHI = d.REGIONS['eviso']
+BODY_DATA = 0x3E238                     # Camera stats' body request (command 0x33), as m8_infostats.s
 RESOLVE, LENS_ENTRY, NOTIFY = 0x3E56C, 0x3E29C, 0x3E504
 STATE = 0x1531FC
 TABLE = 0xD7D90
@@ -55,7 +56,7 @@ L = SCRATCH                            # the lens-detection state object (ctx+0x
 REGS = (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5,
         UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8, UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_R11,
         UC_ARM_REG_SP, UC_ARM_REG_LR)
-BUILD = d.TEST_BUILDS[0]               # ('dng', 'info', 'lens', 'serial', True)
+BUILD = ('dng', 'info', 'lens', 'serial', True)   # bf802d12, camera-tested (m8_dngpatch.BUILDS since v0.13.0)
 BASE_BUILD = BUILD[:2] + ('red',) + BUILD[3:]
 
 
@@ -225,13 +226,17 @@ def main():
                     sp_ = emu.uc.reg_read(UC_ARM_REG_SP)
                     log.append(('arm', r0, r1, r2, emu.uc.reg_read(UC_ARM_REG_R3),
                                 emu.u32(sp_), emu.u32(sp_ + 4), emu.u32(sp_ + 8)))
+                elif name == 'body_data':           # Leica's 0x3FFE4 fills up to dest+0x3C
+                    emu.uc.mem_write(r1, b'\xA5' * 0x3C)
+                    log.append((name, r0))
                 else:
                     log.append((name, r0, r1))
                 return 0
             fn.__name__ = name
             return fn
         stubs = {ev.EV_STEP: rec('ev_step'), ev.ARM: rec('arm'), ev.DLG_KEY: rec('dialog_key'),
-                 ev.LEICA_TIMER: rec('leica_timer'), ev.REDRAW: rec('redraw'), ev.CHANGED: rec('changed')}
+                 ev.LEICA_TIMER: rec('leica_timer'), ev.REDRAW: rec('redraw'), ev.CHANGED: rec('changed'),
+                 BODY_DATA: rec('body_data')}
         e = Emu(pxa, real=[(ELO, EHI), (LO, HI), (ev.SETPROF, ev.SETPROF + 8)], stubs=stubs, ram=0x200000)
         e.uc.mem_map(APP, it.APP_SIZE)
         e.w32(DIALOG, page_vt)
@@ -247,6 +252,7 @@ def main():
         return e, log
 
     arm_w = ('arm', DIALOG + 0x60, 0x271E, 2000, 1, 0, 0, 0)
+    BODY_CALL = ('body_data', CTXV + 0x50C0)
     nxt = {'EV': 'ISO', 'ISO': 'Lens', 'Lens': 'EV'}
     prv = {v: k for k, v in nxt.items()}
     prof4 = SETTINGS + 0x1C + 0x50 * 4
@@ -265,7 +271,7 @@ def main():
                 want = [('write', SETTINGS, 4), ('write', prof4 + 0x20, 3 if key == ord('w') else 1),
                         ('changed', CTXV, APPV), arm_w, ('redraw', DIALOG, ord('u'))]
             elif key in (ord('c'), ord('w')):
-                want = [('write', STATE, picks[2] if key == ord('w') else picks[0]), arm_w,
+                want = [('write', STATE, picks[2] if key == ord('w') else picks[0]), BODY_CALL, arm_w,
                         ('redraw', DIALOG, ord('u'))]
             else:
                 want = [('write', DIALOG, ev.DLG_VT), ('dialog_key', DIALOG, ord('s'))]
@@ -289,6 +295,9 @@ def main():
     R.check('`c` back: every lens in reverse, then None, stays None', back,
             picks[-2::-1] + [0, 0, 0])
     R.check('lens_step writes only the state byte', sorted({x[1] for x in log if x[0] == 'write'}), [STATE])
+    R.check('lens_step: Camera stats\' body request (command 0x33, link [0xD421C]+0x50C0) after each change, '
+            'none when clamped', [x for x in log if x[0] != 'write'],
+            [BODY_CALL] * (2 * len(picks)))
 
     print('5. timer')
     for label, hidden, want in (('open: closed as by SET', False, [('write', DIALOG, ev.DLG_VT), ('dialog_key', DIALOG, ord('s'))]),

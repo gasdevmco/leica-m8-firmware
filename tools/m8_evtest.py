@@ -223,7 +223,7 @@ def main():
                m8_asm.assemble(ISO_SRC) == d.EV_ISO_CODE), (True, True, True))
     ir.SRC = SRC
     for option, screen, dial0, meta, bia in d.BUILDS:
-      if not dial0:
+      if not dial0 or dial0 == 'lens':   # --lens builds: m8_lenstest
           continue
       for dial in (True, 'wake', 'iso', 'red'):
         lohi, vreg, vt_open, timer_entry = variant[dial]

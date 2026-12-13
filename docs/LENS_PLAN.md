@@ -1,4 +1,4 @@
-# Manual lens selection for uncoded lenses — plan (2026-12-11; test build built, not flashed)
+# Manual lens selection for uncoded lenses — plan (2026-12-11; test build 2 `bf802d12…` camera-tested, reported 2026-12-13)
 
 Like the M9's manual lens choice: pick a lens from Leica's own list on the camera, so an uncoded lens
 gets what a coded one gets. Static research: FINDINGS "Lens detection and lens corrections" and
@@ -52,7 +52,9 @@ gets what a coded one gets. Static research: FINDINGS "Lens detection and lens c
   With LENS = 0 the shared source still assembles to the shipped red bytes.
 - **Build:** add-on `--lens` (needs `--dial-ev --red`, not with `--profiles`): `dial = 'lens'` in
   m8_dngpatch (`DIAL_LENS_PIECES`). Test build `dng --meta --serial --info --dial-ev --red --lens --bia`
-  = `44b1bf32…` (`m8_dngpatch.TEST_BUILDS`). It needs its own camera test before it is offered (owner's
+  = `44b1bf32…` (test build 1, flashed 2026-12-11), then `bf802d12…` (test build 2: a Lens-page step that
+  changes the pick sends Camera stats' body request, command 0x33, so the pick applies at once; build 1
+  applied a first pick only at the next resolve, e.g. after INFO). It needs its own camera test before it is offered (owner's
   rule 2026-11-02).
 
 ## Test plan
@@ -74,6 +76,12 @@ gets what a coded one gets. Static research: FINDINGS "Lens detection and lens c
    - changes only in the declared regions;
    - references into the new code.
 3. **`m8_savetest --build … --lens` 77/0, `m8_combotest` 59/0, `m8_evtest` 260/0** (shipped builds unchanged).
+
+**Camera results so far (2026-12-11):** step 1 startup normal; step 2 frame lines as designed;
+step 3: 0x310 = 0x7A (Summicron 35 f/2) in JPG and DNG of 14 pairs, Lightroom shows it (the mounted lens
+was an uncoded 7Artisans 35 mm); step 4: the pick brightens the JPG corners 10-25 % and removes the cyan
+(L1032788/789). Bug found: a first pick lagged until INFO was opened (fixed in test build 2, `bf802d12…`).
+Test build 2: owner reported 2026-12-13 that everything works (pick applies at once, steps 5-6).
 
 **Camera** (scratch card, full battery, recovery card with the stock `.upd`; roll back to v0.12.0
 `b84e42a3…`)
