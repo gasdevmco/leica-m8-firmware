@@ -3,8 +3,9 @@
 **Project reopened 2026-12-01 (closed 2026-11-08 when the owner sold the camera); camera back 2026-12-05.
 v0.11.0 (`.BIA` PLAY fix, issue #8) and v0.12.0 (body serial in the DNG) released 2026-12-11; v0.12.0
 `--info --dial-ev` (`b84e42a3…`) flashed and camera-tested that day. v0.13.0 (`--lens`, manual lens for
-uncoded lenses) released 2026-12-13; `--info --dial-ev --lens` (`bf802d12…`) camera-tested. Last camera-tested
-release v0.13.0.**
+uncoded lenses) released 2026-12-13; `--info --dial-ev --lens` (`bf802d12…`) camera-tested. v0.14.0 (`--lens` also
+gets the D-pad: UP/DOWN open the dial pages) released 2026-12-13; `--info --dial-ev --lens` = `da3377a6…`
+camera-tested. Last camera-tested release v0.14.0.**
 
 Personal reverse-engineering project on the author's own Leica M8 (running patched 2.014).
 Goal 1: make the service-mode "JPG fine+RAW" (14-bit) setting persist — DONE, patched 2.014 flashed and
@@ -28,7 +29,7 @@ is. `.DNG` names (old stage 5) broke in-camera review, so the files stay `.RAW`.
   (`4359b04b…`, WB + MakerNote == the JPG; `TESTED_PIECES['meta']`; .BIA long exposure 2026-11-06).
 **Offered builds (owner's decision 2026-11-06): one base = `dng --meta` (RAW menu + DNG + WB/MakerNote),
 add-ons `--info`, `--dial-ev` → 4 builds (`m8_dngpatch.BUILDS`); since v0.13.0 also `--dial-ev --lens`
-with and without `--info` → 6 builds. Since v0.11.0 every build also has `--bia`
+with and without `--info` → 6 builds; since v0.14.0 the offered `--lens` = `--lens --pad` (D-pad, dial 'lenspad'). Since v0.11.0 every build also has `--bia`
 (PLAY skips `.BIA` like `.RAW`; pieces in `bufstat` 0x2A488 + 5 call sites; camera-tested 2026-12-11), and since
 v0.12.0 `--serial` (meta = 'serial': body serial in CameraSerialNumber/BodySerialNumber; camera-tested 2026-12-11).
 Never put the owner's real body serial in repo text (public).** `raw-menu`, `dng` without `--meta` and
@@ -37,8 +38,8 @@ they stay buildable for history (`ALL_BUILDS`, 18 earlier combinations). **RAW-o
 (`dng --play`, `352964b7…`) = work in progress**: flashed 2026-11-06, PLAY drew lines / a purple image,
 rolled back (owner: our original approach works; FINDINGS "`dng --play` test build"). **Owner's decision 2026-11-02:
 a build may ship when every piece is camera-tested**, pieces byte-identical to those builds and regions disjoint (`tools/m8_combotest.py`).
-A new or changed piece needs its own camera test. **Author's camera: test build `dng --meta --serial --info --dial-ev --red --lens --pad --bia` (`da3377a6…`, D-pad,
-camera-tested 2026-12-13); roll back to v0.13.0's `--info --dial-ev --lens` (`bf802d12…`).**
+A new or changed piece needs its own camera test. **Author's camera: `m8patch.py --info --dial-ev --lens` (v0.14.0) = `dng --meta --serial --info --dial-ev --red --lens --pad --bia`
+(`da3377a6…`, camera-tested 2026-12-13); roll back to v0.13.0's `--info --dial-ev --lens` (`bf802d12…`).**
 `--dial-ev` = EV + ISO pages since v0.9.0 (piece `dial iso`; first click only opens, UP/DOWN switch pages).
 Since v0.10.0 the offered `--dial-ev` is `--dial-ev --red` (Leica-red highlight; 4 words differ from `dial iso`);
 shipped 2026-11-07 under the owner's waiver, camera-tested 2026-12-05 (`TESTED_PIECES['dial red']`; `WAIVED_PIECES` empty).
@@ -172,7 +173,7 @@ For Goal 2, read `docs/DNG_PLAN.md` — the agreed approach, tag list, constrain
     exactly as the SET menu, posts event 0x2715) and arm the dialog's own timer (0x8BD10(dialog+0x60,
     0x271E, 2000, 1, 0, 0, 0)). Never in service mode or Simple mode (settings override 5); every other
     key returns with all registers as stock. `tools/m8_evtest.py` fails on any other call or write.
-    D-pad (`--pad`, owner's OK 2026-12-13, test build `da3377a6…` camera-tested 2026-12-13, on the author's camera): UP / DOWN also reach ev_key / ev_held (`d` via the
+    D-pad (`--pad`, owner's OK 2026-12-13, `da3377a6…` camera-tested 2026-12-13; offered with `--lens` since v0.14.0): UP / DOWN also reach ev_key / ev_held (`d` via the
     switch default, `u` via its switch-table word 0x44F10) and open the EV page like the first dial click.
     LEFT / RIGHT stay stock (they build the service-mode button sequence, 0x44C64).
   - Dial ISO (`--dial-ev --iso`, owner's OK 2026-11-06): as Dial EV, code over the adjacent reclaimed

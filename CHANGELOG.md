@@ -3,6 +3,25 @@
 Versions of this project (not Leica firmware versions). Every build is for Leica M8 firmware **2.014**.
 Hashes are the SHA-256 of the file `m8patch.py` writes; if yours differs, don't flash it.
 
+## v0.14.0 — 2026-12-13
+
+- **With `--lens`, UP/DOWN on the D-pad also open the dial pages** in shooting mode, on the exposure
+  compensation page, like the first click of the dial; on the page they switch pages as before.
+  LEFT/RIGHT stay as in stock (they are part of the hidden service-mode button sequence).
+- Only the `--lens` builds change (owner's decision); the four builds without `--lens` are byte-identical
+  to v0.12.0 / v0.13.0. `--info --dial-ev --lens` (`da3377a6…`) was flashed and camera-tested.
+- Developers: `tools/asm/m8_infoeviso_lenspad.s` (the lens dial pages with `PAD = 1`), piece `dial lens pad`
+  (`m8_dngpatch … --dial-ev --red --lens --pad`; new: the `u` switch-table word 0x44F10), `m8_lenstest.py --pad`.
+
+| Build | SHA-256 | On a camera |
+|---|---|---|
+| the build | `cde20bdb5545db8ed57a423026cebfe9bfe4f93beca70cdcec02f7deb642d75f` | pieces |
+| + `--info` | `a13c79b5b4a884849325296cdfa181a1336746699a8025cef73217fe49343890` | pieces |
+| + `--dial-ev` | `e3e8d213bc27a1d089bed2f3e18b68133d31d4ee0554b5a5e45d569f383d4591` | pieces |
+| + `--info --dial-ev` | `b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed` | exact file (2026-12-11) |
+| + `--dial-ev --lens` | `cbd50d1c17f32624600ab1f9601cf724aab37a0163483dff9bfd7ff339845274` | pieces |
+| + `--info --dial-ev --lens` | `da3377a6ef5fdac453e5a531407b664b9cb9e4bdec98a75f01eae96ba3e965f9` | exact file (2026-12-13) |
+
 ## v0.13.0 — 2026-12-13
 
 - **New add-on `--lens` (with `--dial-ev`): manual lens choice for uncoded lenses**, like the M9's.

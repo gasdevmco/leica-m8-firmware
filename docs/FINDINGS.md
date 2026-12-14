@@ -1478,7 +1478,7 @@ Plan, owner's decisions, camera test plan: `docs/LENS_PLAN.md`.
 - **Lens page "In use"** reads the resolved byte at [[0xD421C] + 0x95EC] (body-link object
   [0xD421C] + 0x50D0, as the "Objektiv Name" page reaches it at 0x63704).
 
-### D-pad opens the dial pages (`--pad` test build, 2026-12-13; camera-tested)
+### D-pad opens the dial pages (`--pad`, 2026-12-13; camera-tested, offered with `--lens` since v0.14.0)
 
 Owner's request: UP / DOWN in shooting mode open the EV page like the first dial click; then everything
 works as before (UP / DOWN switch pages).
@@ -1506,6 +1506,8 @@ works as before (UP / DOWN switch pages).
   `S` held, Leica's own dial window, 0x254A8 / 0x254B0 / 0x169CC8); every other key, LEFT / RIGHT
   included, identical. Page keys, lens step, timer, paint as the lens build.
 - **Camera (owner, 2026-12-13):** `da3377a6…` flashed; "The DPad build works fine".
+- **v0.14.0** (owner's decision 2026-12-13): only the `--lens` builds get it; `m8patch.py --lens` = dial
+  'lenspad'; piece `dial lens pad` = `da3377a6…` in TESTED_PIECES; `--dial-ev --lens` = `cbd50d1c…` (pieces).
 
 ## Known 2.024 issue
 

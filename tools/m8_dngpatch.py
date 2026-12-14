@@ -14,7 +14,8 @@ m8_rawpatch.py; the result must be Option 1, the flashed build f6589c41...), the
 m8patch.py offers 6 builds (BUILDS, since 2026-11-06, owner's decision): one base = dng --meta
 (persistent RAW + in-camera DNG + white balance and MakerNote) + --bia (PLAY skips .BIA, since
 v0.11.0) + --serial (body serial number in the DNG, since v0.12.0), with --info and/or --dial-ev,
-and --lens with --dial-ev (manual lens for uncoded lenses, since v0.13.0).
+and --lens with --dial-ev (manual lens for uncoded lenses, since v0.13.0; with the D-pad opening the
+dial pages since v0.14.0).
 Every combination ever offered (ALL_BUILDS: 12 up to v0.6.0, plus 6 --meta in v0.7.0) can still be
 built; the camera-tested references are among them. Each piece has been tested on a camera
 (TESTED_PIECES: the flashed build and date); a build may ship when all its pieces are camera-tested
@@ -1155,7 +1156,8 @@ DIAL_RED_PIECES = ['ev red', 'ev iso key', 'ev iso held', 'ev iso timer']
 # --dial-ev --red --lens (dial = 'lens', camera-tested bf802d12, offered since v0.13.0): the red dial pages +
 # Lens page + resolve wrapper
 DIAL_LENS_PIECES = ['ev lens', 'ev iso key', 'ev iso held', 'ev lens timer', 'lens', 'lens page'] + list(LENS_SITES)
-# --dial-ev --red --lens --pad (dial = 'lenspad', test build 2026-12-13): + UP / DOWN open the EV page
+# --dial-ev --red --lens --pad (dial = 'lenspad', camera-tested da3377a6, offered as --lens since v0.14.0):
+# + UP / DOWN open the EV page
 DIAL_LENSPAD_PIECES = ['ev lens pad', 'ev iso key', 'ev iso held', 'ev lens timer', 'ev pad up', 'lens', 'lens page'] + \
     list(LENS_SITES)
 # --bia (issue #8): PLAY skips .BIA as .RAW; camera-tested 2026-12-11 (107ee469); in every offered build since v0.11.0
@@ -1169,7 +1171,8 @@ ALL_BUILDS = ([(o, sc, dl, False) for o in ('raw-menu', 'dng') for sc in (None, 
               [('dng', sc, 'red', True) for sc in (None, 'info')] +         # v0.10.0: the same in Leica red
               [('dng', sc, dl, True, True) for sc in (None, 'info') for dl in (False, 'red')] +   # v0.11.0: + --bia
               [('dng', sc, dl, 'serial', True) for sc in (None, 'info') for dl in (False, 'red')] +  # v0.12.0: + --serial
-              [('dng', sc, 'lens', 'serial', True) for sc in (None, 'info')])   # v0.13.0: --dial-ev --lens
+              [('dng', sc, 'lens', 'serial', True) for sc in (None, 'info')] +   # v0.13.0: --dial-ev --lens
+              [('dng', sc, 'lenspad', 'serial', True) for sc in (None, 'info')])   # v0.14.0: --lens with the D-pad
 # Offered since 2026-11-06 (owner's decision): one base (raw-menu + dng + --meta), add-ons --info, --dial-ev.
 # --profiles is out until the picker is reworked (work in progress); raw-menu and dng without --meta too.
 # v0.9.0 (2026-11-06): --dial-ev is the EV + ISO version (pieces ev iso*; first click only opens the page).
@@ -1182,10 +1185,13 @@ ALL_BUILDS = ([(o, sc, dl, False) for o in ('raw-menu', 'dng') for sc in (None, 
 # v0.13.0 (2026-12-13): --lens (manual lens for uncoded lenses, a third dial page; needs --dial-ev) as an
 # add-on (owner's decision); bf802d12 = dng --meta --serial --info --dial-ev --red --lens --bia, flashed and
 # camera-tested. 6 builds.
+# v0.14.0 (2026-12-13): the offered --lens builds also get the D-pad (UP / DOWN open the dial's EV page;
+# dial = 'lenspad', owner's decision: only the lens builds); da3377a6 = dng --meta --serial --info --dial-ev
+# --red --lens --pad --bia, flashed and camera-tested. Still 6 builds.
 BUILDS = ([('dng', sc, dl, 'serial', True) for sc in (None, 'info') for dl in (False, 'red')] +
-          [('dng', sc, 'lens', 'serial', True) for sc in (None, 'info')])
+          [('dng', sc, 'lenspad', 'serial', True) for sc in (None, 'info')])
 # Flashed, camera-tested builds that were never offered: (option, screen, dial, meta, bia)
-TEST_BUILDS = [('dng', 'info', 'lenspad', 'serial', True)]   # --pad test build (2026-12-13), camera-tested, not offered
+TEST_BUILDS = []   # the --pad test build (2026-12-13) is offered since v0.14.0 (in BUILDS)
 # piece -> (pieces, flashed build it was camera-tested in, date)
 TESTED_PIECES = {
     'raw-menu': ([], 'f6589c41a583d1a44fbce77c4acda707640d255acec97a0d2e1ac829c2e70396', '2026-10-19'),
@@ -1202,6 +1208,8 @@ TESTED_PIECES = {
     'serial': (SERIAL_PIECES, 'b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed', '2026-12-11'),
     # replaces 'dial red' (the red dial pages + a third page; ev_key / ev_held as red, ev_timer moved)
     'dial lens': (DIAL_LENS_PIECES, 'bf802d12ca51b0f64fa7e3375588420e45176cfb132e33c753c9645d816c6bb7', '2026-12-13'),
+    # replaces 'dial lens' (+ UP / DOWN open the EV page: dial code + the `u` switch-table word)
+    'dial lens pad': (DIAL_LENSPAD_PIECES, 'da3377a6ef5fdac453e5a531407b664b9cb9e4bdec98a75f01eae96ba3e965f9', '2026-12-13'),
 }
 # Pieces shipped without their own camera test by the owner's explicit decision: piece -> (pieces, the
 # camera-tested piece it changes, the only addresses allowed to differ from it, reason). Empty since
@@ -1248,7 +1256,7 @@ KNOWN_OUTPUTS = {  # stage builds whose emulator run passed (see FINDINGS)
     'da3377a6ef5fdac453e5a531407b664b9cb9e4bdec98a75f01eae96ba3e965f9':
         'dng --meta --serial --info --dial-ev --red --lens --pad --bia (--pad test build, 2026-12-13): bf802d12 '
         '(v0.13.0) + UP / DOWN open the EV page (dial code + the `u` switch-table word); m8_lenstest --pad 69/0, '
-        'm8_savetest 77/0, m8_combotest 82/0, m8_evtest 260/0; flashed and camera-tested (owner, 2026-12-13: works)',
+        'm8_savetest 77/0, m8_combotest 82/0, m8_evtest 260/0; flashed and camera-tested (owner, 2026-12-13: works); offered as --info --dial-ev --lens since v0.14.0',
     'bf802d12ca51b0f64fa7e3375588420e45176cfb132e33c753c9645d816c6bb7':
         'dng --meta --serial --info --dial-ev --red --lens --bia (--lens test build 2, 2026-12-11): as 44b1bf32, but a '
         'Lens-page dial step that changes the pick makes Camera stats\' body request (command 0x33) so that resolve '

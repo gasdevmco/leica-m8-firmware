@@ -17,6 +17,7 @@ Build a patched Leica M8 firmware file from your own copy of Leica's stock updat
               Leica's list for uncoded lenses, as the M9 can. The camera then treats it as coded:
               the lens in the files (Lightroom's lens profile) and Leica's JPG corner correction.
               A coded lens always wins; Lens Detection Off ignores the pick; power-off clears it.
+              With --lens, UP / DOWN in shooting mode also open the dial pages (on the EV page).
 Needs Leica's stock firmware 2.014 (the only version tested); other files are refused.
 
 Usage:  python3 m8patch.py path/to/m8-2_014.upd [--info] [--dial-ev [--lens]] [--out-dir DIR]
@@ -33,7 +34,7 @@ picture-profile picker); their hashes are in CHANGELOG.md. Needs only Python 3 (
 """
 import hashlib, os, sys
 
-VERSION = '0.13.0'                   # project version (CHANGELOG.md), not a Leica firmware version
+VERSION = '0.14.0'                   # project version (CHANGELOG.md), not a Leica firmware version
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'tools'))
 from m8_rawpatch import KNOWN_INPUTS
@@ -45,21 +46,21 @@ PIECES = 'each piece tested on a camera; this combination tested in the emulator
 # (firmware, INFO add-on, dial) -> (SHA-256 of the result, status). Only these exact results are
 # written. Pieces: RAW patch + DNG writer with white balance and MakerNote (m8_dngpatch `dng --meta`),
 # serial number (`--serial`, since v0.12.0), PLAY skips .BIA (`--bia`, since v0.11.0), INFO Camera stats, dial EV + ISO (since v0.9.0; Leica red
-# since v0.10.0), manual lens (`--lens`, dial 'lens', since v0.13.0) -- see README "Builds".
+# since v0.10.0), manual lens (`--lens`, since v0.13.0; dial 'lenspad' = with the D-pad since v0.14.0) -- see README "Builds".
 TESTED = {
     ('2.014', None, False): ('cde20bdb5545db8ed57a423026cebfe9bfe4f93beca70cdcec02f7deb642d75f', PIECES),
     ('2.014', 'info', False): ('a13c79b5b4a884849325296cdfa181a1336746699a8025cef73217fe49343890', PIECES),
     ('2.014', None, 'red'): ('e3e8d213bc27a1d089bed2f3e18b68133d31d4ee0554b5a5e45d569f383d4591', PIECES),
     ('2.014', 'info', 'red'): ('b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed', EXACT.format('2026-12-11')),
-    ('2.014', None, 'lens'): ('e4c3cbb99d9cd435647a29003cd17f65cb9fb6df56a0049e66fb3a5a00a69596', PIECES),
-    ('2.014', 'info', 'lens'): ('bf802d12ca51b0f64fa7e3375588420e45176cfb132e33c753c9645d816c6bb7', EXACT.format('2026-12-13')),
+    ('2.014', None, 'lenspad'): ('cbd50d1c17f32624600ab1f9601cf724aab37a0163483dff9bfd7ff339845274', PIECES),
+    ('2.014', 'info', 'lenspad'): ('da3377a6ef5fdac453e5a531407b664b9cb9e4bdec98a75f01eae96ba3e965f9', EXACT.format('2026-12-13')),
 }
 # Built, waiting for a camera test of a new piece: refused until then.
 PENDING = {}
 BASE_TEXT = 'JPG fine+RAW in the menu + 14-bit DNG with the camera\'s white balance'
 INFO_TEXT = ' + INFO Camera stats (experimental)'
 DIAL_TEXT = ' + exposure compensation and ISO on the rear dial'
-LENS_TEXT = ' + manual lens choice'
+LENS_TEXT = ' + manual lens choice + D-pad opens the dial pages'
 CARD_NAME = {'2.014': 'M8-2_014.UPD'}
 
 
@@ -106,7 +107,7 @@ def main():
     if '--lens' in args:
         if not dial:
             fail('--lens is a page of the rear-dial overlay: use it with --dial-ev.')
-        dial = 'lens'                                   # the red dial pages + the Lens page (v0.13.0)
+        dial = 'lenspad'                                # red dial pages + Lens page (v0.13.0) + D-pad (v0.14.0)
     args = [a for a in args if a not in ('--info', '--dial-ev', '--lens')]
     if len(args) != 1 or args[0].startswith('-'):
         raise SystemExit(f'm8patch v{VERSION}\n' + __doc__)
@@ -117,7 +118,7 @@ def main():
 
     os.makedirs(out_dir, exist_ok=True)
     dst = os.path.join(out_dir, f'm8-{version.replace(".", "_")}-patched'
-                                f'{"-info" if info else ""}{"-dial" if dial else ""}{"-lens" if dial == "lens" else ""}.upd')
+                                f'{"-info" if info else ""}{"-dial" if dial else ""}{"-lens" if dial == "lenspad" else ""}.upd')
     if os.path.exists(dst):
         fail(f'{dst} already exists; not overwriting it. Move or delete it first.')
     with open(dst, 'xb') as f:                      # 'x' = create only, never replace a file
@@ -134,10 +135,11 @@ def main():
                   '\n     page, further clicks change it by 1/3 EV. UP/DOWN switch to the ISO page (AUTO, 160 ... 2500)'
                   '\n     and back; the dial changes the page shown. It closes after 2 s or with SET; the values stay set.')
         step += 1
-    if dial == 'lens':
+    if dial == 'lenspad':
         after += (f'\n  {step}. Lens page (dial, then DOWN twice): turn the dial to your lens; "In use" shows what the next shot'
-                  '\n     gets (needs Lens Detection Auto or Auto + UV/IR; a coded lens always wins). Cleared at power-off.')
-    print(f"""m8patch v{VERSION} -- {BASE_TEXT}{INFO_TEXT if info else ''}{DIAL_TEXT if dial else ''}{LENS_TEXT if dial == 'lens' else ''}
+                  '\n     gets (needs Lens Detection Auto or Auto + UV/IR; a coded lens always wins). Cleared at power-off.'
+                  '\n     UP or DOWN in shooting mode also opens the dial pages (EV page first).')
+    print(f"""m8patch v{VERSION} -- {BASE_TEXT}{INFO_TEXT if info else ''}{DIAL_TEXT if dial else ''}{LENS_TEXT if dial == 'lenspad' else ''}
   input:   {src}  (stock {version}, unchanged)
   output:  {dst}
   SHA-256: {sha}
