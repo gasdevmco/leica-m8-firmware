@@ -180,3 +180,32 @@ The matrices live in the same table as the JPG tone curves. The camera appears t
 every shot from the copy that a loaded picture profile replaces. If so, a picture profile could
 carry its own matrix pair as well as its curves. That is static evidence; it has not been tested on
 a camera yet.
+
+## sRGB Standard v2 trial (2026-12-17)
+
+The owner installed the trial on the M8. Daylight photographs and image quality
+review are pending. The public v0.14.0 builds remain unchanged.
+
+Version 2 was selected from 23 local RAW simulations. It keeps Leica's colour
+matrices and changes only the sRGB Standard contrast curve. The simulation
+interprets the first seven points in the M8 Film Standard file as a linear-light
+response, interpolates them and applies sRGB encoding. This approximation has
+yet to be compared with actual Capture One exports. No ICC profile is needed.
+
+With a local stock update in `firmware/stock/m8-2_014.upd` and the developer
+environment, verify the trial in memory from the repository root.
+
+    work/venv/bin/python tools/m8_standardtest.py "/path/to/LeicaM8-Film Standard.fcrv"
+
+Add `--build` to write or verify the file in `build/test-standard-v2/`.
+Keep the source curve, photos and generated firmware local.
+
+- Base v0.14.0 with `--info --dial-ev --lens` has SHA-256
+  `da3377a6ef5fdac453e5a531407b664b9cb9e4bdec98a75f01eae96ba3e965f9`.
+- Trial SHA-256 is `25f8501c80d449d7533404ed63f33b3fb0025d699d93443731e81311982b8491`.
+- All 1,786 changed bytes lie in GAMMA slot 7 (zero-based), file offsets
+  `[0x48f4, 0x50f4)`. Restoring that 2,048-byte curve recovers the base exactly.
+
+For daylight evaluation, use sRGB, Standard contrast and JPG fine+RAW. Record
+whether a UV/IR filter was fitted. Keep paired files for comparing shadow detail,
+midtones and bright textured highlights with the simulation.
