@@ -1634,9 +1634,9 @@ value of each .L/.H pair). Addresses below are Blackfin addresses.
     5. *White balance gains* (bit 0: `0xFEB0F030`, clamped to `0x3FFF` = 16,383 — confirms clipping
        after WB).
     6. *Demosaic pass 1* (`0xFFA13F4E` → `0xFFA03F24`: `0xFFA112E0`, `0xFFA11610`, `0xFFA1179C`).
-    7. *Sharpening / edge detail* (bit 9, from `P5+0x34`: `0xFEB0F1EA` → `0xFFA13C24`, `0xFFA13EC6`,
+    7. *Two-scale noise reduction* (bit 9, from `P5+0x34`: `0xFEB0F1EA` → `0xFFA13C24`, `0xFFA13EC6`,
        `0xFEB0FA18`).
-    8. *Spatial / chroma filter* (bit 8, from `P5+0x3C`: `0xFEB0F186`, modes 1–4, e.g. `0xFEB0F93E`
+    8. *Sharpening-controlled spatial filter* (bit 8, from `P5+0x3C`: `0xFEB0F186`, modes 1–4, e.g. `0xFEB0F93E`
        `[1, 2, 1]` kernel).
     9. *Demosaic completion* (`0xFFA13F8A` → `0xFFA1116C`, linear 14-bit R, G, B clamped to 16,383).
     10. *Color matrix + `LUTS_GAMMA` tone curve + optional downscale* (bit 4: `0xFFA13F12` →
@@ -1788,8 +1788,8 @@ How the SET-menu image settings reach the Blackfin's stages. P = the active user
   (dark frame / gain) if +0x33C ≥ 0; **bits 3 + 4 (JPG path, matrix + curve) if +0x4 ≠ 0** (JPG, not
   8-bit DNG); bit 7 (OBJ) if +0x5E8 > 0 (set by the lens path); **bit 8 if +0x3F4 = cfg+0x3C
   (sharpening) > 0**; **bit 9 if +0x674 = cfg+0x34 > 0, and cfg+0x34 is a constant: 5 for every JPG,
-  0 for review / DNG** (0xFEB169B6). So the bit-9 "detail" stage always runs on JPGs at a fixed
-  strength no menu item changes; Sharpening Off skips the bit-8 stage.
+  0 for review / DNG** (0xFEB169B6). The bit-9 stage runs in the same mode for every JPG,
+  with per-shot thresholds. Sharpening Off skips the bit-8 stage.
 - **Stage 9 is noise reduction, not sharpening** (static, 2026-12-04). 0xFEB0F1EA (runs between
   demosaic pass 1 and demosaic completion, on the plane descriptors 0xFF80035C/364/36C/374):
   0xFFA13C24 ×2 = 3×3 binomial blur ([1 2 1]/4 horizontally, then vertically, 64×64 u16 tile);
@@ -1809,7 +1809,7 @@ How the SET-menu image settings reach the Blackfin's stages. P = the active user
   ISO gain exponent (0 at ISO 160 … 4 at 2500, as BlackLevel 92 × 2ⁿ; not traced) → the thresholds
   follow the expected noise level. The mode 5 (cfg+0x34) only picks the tile margins (0xFEB15460
   …0xFEB155B0, cases 0-5 combined with sharpening on/off); mode 0 = stage off (Leica's review and
-  8-bit DNG paths). **So lowering / disabling it gives noisier, more detailed JPGs, not softer ones.**
+  8-bit DNG paths). Reducing the thresholds could retain both noise and texture. The visual effect is untested.
 - **Levers this gives (none tried):** every stage's input is a block field the PXA writes before
   cmd 0x25, so a PXA-side change to 0x211E4's output (or to the block in the job) could pick any
   curve / matrix pair / sharpening step, and the bit-9 constant would need a Blackfin change.
@@ -1986,3 +1986,178 @@ debug-command space, target ARMv5 ARM mode, no VFP. Test in a Unicorn harness be
 - Ghidra could not be downloaded in the cloud workspace; analysis used Capstone.
   On the Mac, Ghidra (ARM:LE:32:v5t, base 0x20000) would speed up the DNG work.
 - Reference: Alex Hude, "How to Hack an Expensive Camera…" (M8 PWAD format, M240 work).
+
+### JPG Fine compression and noise thresholds (2.014, 2026-12-18)
+
+Reproduce with the developer environment. The tool reads the main JPEG headers and
+stock update. It does not decode or recompress the photos.
+
+    work/venv/bin/python tools/m8_jpgstudy.py firmware/stock/m8-2_014.upd fromcameraimports/*.JPG
+
+**Measured compression.** All 23 camera JPEGs (3936×2624, nine ISO 160, nine ISO 320,
+five ISO 640) use 4:2:2 sampling and the same luma and chroma quantizers. All 128
+entries match quality 97 exactly. This describes the tables, not a percentage of
+quality retained. Increasing quality cannot restore horizontal chroma samples or
+detail lost earlier. No JPG Basic or ISO 1250/2500 conclusion from this sample.
+
+- PXA 0x73668 reads encoder context +0x1534. 0x71F64 passes quality and base
+  tables (0xE1744 luma, 0xE1704 chroma) through 0x75730 to 0x75700.
+  0x756AC scales Q ≥ 50 by 200 − 2Q, otherwise floor(5000/Q). 0x75644
+  computes floor((base × scale + 50)/100) clamped to 1…255. The model matches
+  Pillow's generated tables at every integer quality 1…100. The 512-byte table at
+  0x027705E0 is separate (0x3BF7C initializes signed offsets starting at −128).
+
+**Noise reduction, static trace.** Blackfin A 0xFEB119B2 saves the GAMMA pointer
+at 0xFF8003DC + 0x400. 0xFEB11A56 reads a little-endian word at GAMMA + 0x1CC
+(stock 40) and 0xFEB11A72 stores it at 0xFF800A6C. This precedes the matrix
+pairs at +0x1D0. The Standard v2 trial changes only a curve, leaving this word intact.
+
+- 0xFEB10846 uses this word times 2 raised to the exponent at 0xFF800968.
+  0xFEB151A2 copies cfg +0x50 to that exponent from the job field at block
+  +0x1E, clamped to 0…4 by 0xFEB16A2E–60. The ISO mapping remains inferred.
+- For each gain, model the positive input as floor(seed × 2^exponent × gain / 16384).
+  The shift is at least 1 and otherwise the bit length of that input minus one
+  (subtract before counting bits). 0xFEB10930–5A sets K from the gain at
+  0xFF800708 and T from the larger shift for 0xFF800706 and 0xFF80070C.
+  Each threshold is 2 raised to its shift. This is a model of the arithmetic,
+  not a measurement of live thresholds.
+- At unity gain and exponent 0, 40 and 36 both yield 64. Both 32 and 20 yield
+  32. Different gains can move the two passes across different boundaries.
+  The constant mode 5 is not a linear strength control. The header word is a
+  candidate for a data-only experiment. Other uses and camera behaviour remain
+  unverified. Keep the v2 baseline and compare matched exposures before attributing
+  any texture loss to this stage.
+
+### Private Standard v2 spatial NR bypass (2026-12-18, ISO 160 camera test)
+
+Run `work/venv/bin/python tools/m8_nrofftest.py --build` with the exact Standard v2
+file from [the curve trial](RAW_PROFILES.md#srgb-standard-v2-trial-2026-12-17).
+Output SHA-256 is `e0fac93100f70bd30355027e8e0a0016f2e579869cfafe669f628948bec9808b`.
+
+Only file offsets 0x10640B and 0x1164B9 change (4A → 4C). Disassembly of the
+output confirms BITCLR in place of BITSET for bit 9 at A 0xFEB15414 and B
+0xFEB1D2A8. This keeps mode 5 tile geometry. The checks at 0xFEB125F4 and
+0xFEB1B6CC should skip the two-scale filter on both halves. Bit 8, hot-pixel
+repair and dark-frame processing are unchanged. The owner reported normal camera operation after installing the trial.
+
+The PXA updater calls 0x21E04 at 0x22EA4 to replace the blackfin flash entry
+(delete 0xAFA34 and write 0xAFBB0). Stock 2.014 and Standard v2 contain identical
+BF bytes. Replacing the trial BF lump with stock reproduces v2 exactly offline.
+SD rollback requires a functioning updater. Recovery from a Blackfin startup
+hang is unproven. JPG Fine also uses the modified stage, so switching out of
+JPG fine+RAW is not a workaround for this trial.
+
+**First field check.** L1032936–39, four daylight JPG fine+RAW pairs at ISO 160,
+sRGB, normal contrast. All four 3936×2624 JPEGs decoded fully, with 4:2:2 sampling
+and Q97 tables. RawPy read all four Bayer arrays with white level 16383 and
+black level 92. With v2 included as a candidate alongside Leica Standard,
+the half-size curvesim midtone fit favoured v2 in all four pairs.
+
+Mean absolute RGB step between columns 1967 and 1968 was 9.16, 7.08, 3.44
+and 9.15 levels respectively. The median at eight nearby boundaries each
+side (16-pixel spacing) was 9.48, 6.88, 4.02 and 10.38. No obvious center
+discontinuity in this check. It cannot exclude local artifacts or prove the
+filter was skipped. No matched NR-on exposure or higher ISO trial yet.
+
+### Sharpening sweep with spatial NR off (2026-12-18)
+
+L1032942–46, 3936×2624 JPEG, ISO 160, 1/360 s, AWB, normal contrast and
+saturation, Q97 4:2:2 throughout. Labels assume the planned order. EXIF Sharpness
+groups the first two as soft (1), middle as normal (0), last two as hard (2).
+
+| Frame | Setting | Sky variation | Grass variation | Skyline step | Sky-side excess |
+|---|---|---:|---:|---:|---:|
+| 2942 | Off | 0.74 | 4.64 | 27 | −1 |
+| 2943 | Low | 1.31 | 7.73 | 37 | 0 |
+| 2944 | Standard | 1.94 | 11.79 | 50 | 2 |
+| 2945 | Medium High | 2.40 | 15.26 | 63 | 6 |
+| 2946 | High | 3.28 | 16.94 | 72 | 7 |
+
+All units are 8-bit Pillow L levels. Variation is the standard deviation of
+horizontal first differences in sky (x 1400–1799, y 380–639) and a 300×300
+grass region centered on (2030,2060) in 2944, registered by local phase
+correlation. Grass includes texture and noise. For the skyline use columns
+280–2859 shifted by +85/+170/0/−96/+14. Take the first crossing below 145
+from y=950 to 1429, requiring y>1000, smooth bright sky at −35…−11 (SD<6,
+mean>165) and mean below 115 at +1…+5. Report median steepest single-pixel
+drop from −7 through +2, and median peak at −10…−1 minus peak at −25…−16.
+Over 1,700 columns qualified per frame. Larger steps indicate increased edge
+contrast. Framing, AWB, scene motion and single exposures limit conclusions
+about true resolution. Low is worth trying before changing firmware.
+
+### Native JPEG Noise Reduction menu trial (2026-12-18)
+
+Historical Standard v2 prototype, never flashed. The current test script
+reproduces the stock-curve build below. To check assembly and run Unicorn,
+use ARM clang and GNU bfin-elf binutils in `work/bfin/install/bin`.
+Output `build/test-nr-menu/m8-2_014-standard-v2-nr-menu.upd` differs by
+409 bytes from Standard v2 and has SHA-256
+`e94fdbe711e65c85f156cb95149b379990a81db81b62d2a6ebf6a12b90be6832`.
+
+- PXA 0x52FD0 attaches one native 224-byte row/popup pair after Contrast
+  on menu load. The English label uses the built-in Off/On choices. A null
+  allocation leaves the original list intact. 0x524B0 intercepts commits
+  for this row only. Assumes a single menu instance and zeroed reclaimed
+  ldimg RAM at 0x153210 (row pointer) and 0x153214 (choice). Default Off
+  on cold boot, no EEPROM or profile storage.
+- PXA 0x214A0 puts the choice in the upper byte of sharpening for the
+  next JPEG job, preserving the lower byte. Both Blackfin cores split those
+  bytes and temporarily encode mode as 5 + 256 × choice. Setup saves that
+  value in R4, restores mode 5 before geometry processing and uses R4 >> 8
+  to gate the bit 9 spatial filter. The zero-mode override clears R4 too.
+  Review and DNG paths retain mode zero. No edits to hot-pixel correction,
+  long-exposure subtraction or the Standard v2 curve.
+- Unicorn tested allocation failure, navigation, cancel, On, Off, menu
+  reload, native sharpening commit and 90 develop packets against v2
+  (six compression values × five sharpening levels × three selections).
+  Display, locks, notifications and peripheral I/O are stubbed. Reassembled
+  and disassembled the eight Blackfin patch sites. No DSP execution test.
+- Camera checks still needed. Confirm menu scrolling, switching Off → On
+  → Off between matched JPEGs, playback, DNG-only and DNG+JPEG, and cold
+  boot default. Compare fine texture, dark areas and the image center seam.
+  The previously camera-tested forced-Off image changed only two bytes.
+  This trial also modifies the main processor. Recovery by SD requires a
+  working updater and cannot be assumed.
+
+### NR menu with Leica JPEG curves (2026-12-18)
+
+The current `tools/m8_nrmenutest.py --build` starts from stock 2.014 and
+rebuilds the v0.14.0 INFO + dial + lens base. It no longer needs Standard
+v2 or a Capture One file. The earlier curve experiment remains available
+in `tools/m8_standardtest.py`.
+
+Output `build/test-nr-menu-stock/m8-2_014-stock-curves-nr-menu.upd` has
+SHA-256 `afc504f70ac6f19bda175762de352e51efc22445e676da6748564ef9d6880973`.
+The entire LUTS section matches stock. Only 1,786 bytes differ from the
+previous NR menu image, all in the sRGB Standard curve. The PXA menu and
+90 packet checks passed again. Blackfin verification remains static only.
+The following hardware test covers this exact image. The v0.15.0 public
+patcher reproduces it with `--info --dial-ev --lens --nr-menu` using the
+frozen ARM and Blackfin instructions in `tools/m8_nrmenu.py`. The developer
+test reassembles both sources and checks them against those bytes.
+
+### ISO 640 menu trial on camera (2026-12-18)
+
+Three JPEG + RAW pairs following the stock-curves menu build. Assumed
+Off → On → Off from the planned sequence. The JPEGs report ISO 640,
+1/90 s, manual WB, Sharpness 1 (soft group), 3936×2624, 4:2:2 and the
+same Q97 quantization tables. All six images decoded.
+
+| Frame | NR | JPEG bytes | JPEG shadow | JPEG backdrop | RAW shadow | RAW backdrop |
+|---|---|---:|---:|---:|---:|---:|
+| L1032948 | Off | 4,467,422 | 2.75 | 2.93 | 48.30 | 197.85 |
+| L1032949 | On | 2,367,303 | 0.86 | 1.03 | 48.43 | 195.82 |
+| L1032950 | Off | 4,480,225 | 2.75 | 2.91 | 48.39 | 194.80 |
+
+Population SD of horizontal first differences. Use x,y,width,height
+(2800,640,680,780) on the dark wall and (1700,940,512,200) on the lit
+backdrop. Pillow L in JPEG levels, rawpy raw_image_visible even rows
+and odd columns in native counts, differenced as floating point. The
+sensor grid has different margins. Both regions stay in smooth areas.
+
+Relative to the mean of the Off frames, JPEG variation fell 69% and 65%
+respectively with NR On. RAW shadow variation spanned less than 0.3%.
+The median steepest luminance drop across the left box edge was 29, 27,
+29 levels over 100 rows starting 70 px below the front top edge. Framing
+shift and focus limit fine-detail conclusions. Strong evidence of reversible
+JPEG smoothing. This does not establish absence of all RAW processing.

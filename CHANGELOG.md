@@ -3,6 +3,33 @@
 Versions of this project (not Leica firmware versions). Every build is for Leica M8 firmware **2.014**.
 Hashes are the SHA-256 of the file `m8patch.py` writes; if yours differs, don't flash it.
 
+## v0.15.0 — 2026-12-18
+
+**MENU → Noise Reduction** adds an Off/On choice below Contrast. Off skips spatial
+filtering on the next JPEG. On restores Leica’s filter. The choice resets to Off on
+cold boot. Sharpening stays independent and all 15 original tone curves are intact.
+
+Build from your own Leica M8 2.014 update file with Python 3.
+
+```sh
+python3 m8patch.py ~/Downloads/m8-2_014.upd --info --dial-ev --lens --nr-menu
+```
+
+Only this combination offers the experimental menu. Omitting `--nr-menu` reproduces
+the corresponding v0.14.0 build. All six previous builds are unchanged.
+
+**Camera test, 2026-12-18.** At ISO 640, shadow variation in one patch fell 69% in
+the middle JPEG of an Off → On → Off sequence and returned to baseline in the third.
+RAW variation in that area stayed within 0.3%. The three JPEGs measured 4.47, 2.37
+and 4.48 MB with identical compression tables.
+
+**SHA-256 of the camera-tested output**
+
+`afc504f70ac6f19bda175762de352e51efc22445e676da6748564ef9d6880973`
+
+This option modifies the main processor and both Blackfin cores. Flashing carries
+risk and recovery requires a functioning updater. No Leica firmware is distributed.
+
 ## v0.14.0 — 2026-12-13
 
 - **With `--lens`, UP/DOWN on the D-pad also open the dial pages** in shooting mode, on the exposure

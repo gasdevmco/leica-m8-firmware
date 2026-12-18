@@ -18,13 +18,15 @@ Build a patched Leica M8 firmware file from your own copy of Leica's stock updat
               the lens in the files (Lightroom's lens profile) and Leica's JPG corner correction.
               A coded lens always wins; Lens Detection Off ignores the pick; power-off clears it.
               With --lens, UP / DOWN in shooting mode also open the dial pages (on the EV page).
+  --nr-menu   MENU -> Noise Reduction toggles JPEG spatial filtering. Off on cold boot.
+              Use with --info --dial-ev --lens. Changes both Blackfin cores.
 Needs Leica's stock firmware 2.014 (the only version tested); other files are refused.
 
-Usage:  python3 m8patch.py path/to/m8-2_014.upd [--info] [--dial-ev [--lens]] [--out-dir DIR]
+Usage:  python3 m8patch.py path/to/m8-2_014.upd [--info] [--dial-ev [--lens]] [--nr-menu] [--out-dir DIR]
 
 Your stock file is only read, never changed. The result is written to DIR (default: build/ next
-to this script) as m8-<version>-patched[-info][-dial[-lens]].upd. An existing file is never overwritten,
-and only one of the known results below is written (TESTED): every build is made of pieces each
+to this script) as m8-<version>-patched[-info][-dial[-lens]][-nr-menu].upd. An existing file is never overwritten,
+and only one of the known results below is written (TESTED plus the exact NR menu build): every build is made of pieces each
 tested on a camera, and checked as a whole in the emulator (tools/m8_combotest.py); the status
 line says whether that exact file was also flashed. Then copy it to an SD card and rename it
 there, as the script explains (README "Flash it").
@@ -34,11 +36,12 @@ picture-profile picker); their hashes are in CHANGELOG.md. Needs only Python 3 (
 """
 import hashlib, os, sys
 
-VERSION = '0.14.0'                   # project version (CHANGELOG.md), not a Leica firmware version
+VERSION = '0.15.0'                   # project version (CHANGELOG.md), not a Leica firmware version
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'tools'))
 from m8_rawpatch import KNOWN_INPUTS
 import m8_dngpatch
+import m8_nrmenu
 
 # Status texts: the exact file was flashed and used on a camera, or only its pieces were.
 EXACT = 'this exact build tested on a camera ({})'
@@ -76,7 +79,7 @@ def stock_version(stock):
     return version
 
 
-def build(stock, info=None, dial=False):
+def build(stock, info=None, dial=False, nr_menu=False):
     version = stock_version(stock)
     key = (version, info, dial)
     if key in PENDING:
@@ -85,6 +88,11 @@ def build(stock, info=None, dial=False):
     want, status = TESTED[key]
     if hashlib.sha256(out).hexdigest() != want:
         fail('the result does not match the tested build; nothing was written. Please report this.')
+    if nr_menu:
+        if (info, dial) != ('info', 'lenspad'):
+            fail('--nr-menu requires --info --dial-ev --lens (the camera-tested combination).')
+        out = m8_nrmenu.apply(out)
+        status = EXACT.format('2026-12-18')
     return version, out, status
 
 
@@ -108,17 +116,18 @@ def main():
         if not dial:
             fail('--lens is a page of the rear-dial overlay: use it with --dial-ev.')
         dial = 'lenspad'                                # red dial pages + Lens page (v0.13.0) + D-pad (v0.14.0)
-    args = [a for a in args if a not in ('--info', '--dial-ev', '--lens')]
+    nr_menu = '--nr-menu' in args
+    args = [a for a in args if a not in ('--info', '--dial-ev', '--lens', '--nr-menu')]
     if len(args) != 1 or args[0].startswith('-'):
         raise SystemExit(f'm8patch v{VERSION}\n' + __doc__)
     src = args[0]
     if not os.path.isfile(src):
         fail(f'{src}: no such file')
-    version, out, status = build(open(src, 'rb').read(), info, dial)
+    version, out, status = build(open(src, 'rb').read(), info, dial, nr_menu)
 
     os.makedirs(out_dir, exist_ok=True)
     dst = os.path.join(out_dir, f'm8-{version.replace(".", "_")}-patched'
-                                f'{"-info" if info else ""}{"-dial" if dial else ""}{"-lens" if dial == "lenspad" else ""}.upd')
+                                f'{"-info" if info else ""}{"-dial" if dial else ""}{"-lens" if dial == "lenspad" else ""}{"-nr-menu" if nr_menu else ""}.upd')
     if os.path.exists(dst):
         fail(f'{dst} already exists; not overwriting it. Move or delete it first.')
     with open(dst, 'xb') as f:                      # 'x' = create only, never replace a file
@@ -139,7 +148,9 @@ def main():
         after += (f'\n  {step}. Lens page (dial, then DOWN twice): turn the dial to your lens; "In use" shows what the next shot'
                   '\n     gets (needs Lens Detection Auto or Auto + UV/IR; a coded lens always wins). Cleared at power-off.'
                   '\n     UP or DOWN in shooting mode also opens the dial pages (EV page first).')
-    print(f"""m8patch v{VERSION} -- {BASE_TEXT}{INFO_TEXT if info else ''}{DIAL_TEXT if dial else ''}{LENS_TEXT if dial == 'lenspad' else ''}
+    if nr_menu:
+        after += f'\n  {step + 1}. MENU -> Noise Reduction below Contrast. Off on cold boot. On restores JPEG spatial filtering.'
+    print(f"""m8patch v{VERSION} -- {BASE_TEXT}{INFO_TEXT if info else ''}{DIAL_TEXT if dial else ''}{LENS_TEXT if dial == 'lenspad' else ''}{' + JPEG NR menu' if nr_menu else ''}
   input:   {src}  (stock {version}, unchanged)
   output:  {dst}
   SHA-256: {sha}
