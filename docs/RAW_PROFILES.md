@@ -209,3 +209,142 @@ Keep the source curve, photos and generated firmware local.
 For daylight evaluation, use sRGB, Standard contrast and JPG fine+RAW. Record
 whether a UV/IR filter was fitted. Keep paired files for comparing shadow detail,
 midtones and bright textured highlights with the simulation.
+
+## Four-profile desktop study (2026-12-18)
+
+The current focus is **Adobe Camera Standard**. The first modeled Adobe
+color fit made daylight matching worse. The matched Lightroom study below
+tests a new fit. Capture One validation awaits actual exports. The two C1
+views are subtle variations with identical tone. Their mean separation
+was 1.21 ΔE00 in daylight and 0.69 in the lightbox. No physical filter
+comparison was made. Filter use on these samples is unknown.
+
+### Reproduction
+
+These scripts record the experiment on the author’s own files. The seven
+capture pairs, Lightroom export and commercial profile files are private
+and excluded from Git. A clean checkout alone cannot reproduce the scores.
+The scripts expect the filenames listed below and the Film Standard path
+in `tools/m8_profilelab.py`. Use the analysis environment with Pillow and
+run Python with assertions enabled.
+
+From the repository root, run `work/venv/bin/python tools/m8_profilelab.py`
+and open `build/profile-lab/index.html` locally. Select **Compare two** for
+a movable split, including curve-only versions. Keep the generated data
+private. The run uses the local 2.014 update, M8 Adobe DCP and both C1
+input profiles in `profiles/`, the installed macOS M8 Film Standard file
+and paired captures in `fromcameraimports/`. Add `--check-transfer` to run
+the historical picker with Unicorn and ARM assembly tools. No firmware
+image or card profile is generated.
+
+The targets are modeled from profile data. **There are no matched
+Lightroom or Capture One exports in the test.** The numbers measure
+model approximation error, with each target compared against the same
+three approaches. They do not rate the attractiveness of a look or
+identify the correct physical filter. They differ from the earlier
+color-only chart estimates because they include tone, clipping and
+quantization and use sampled sensor colors.
+
+| Scene and modeled target | Stock Leica | Tone only | Tone and matrices |
+|---|---:|---:|---:|
+| Daylight, Camera Standard | 2.60 | **2.22** | 2.70 |
+| Daylight, C1 Generic | 3.12 | 2.42 | **1.74** |
+| Daylight, C1 Generic UV-IR | 3.29 | 2.28 | **1.57** |
+| Blue lightbox, Camera Standard | 3.07 | 2.54 | **2.11** |
+| Blue lightbox, C1 Generic | 5.51 | **1.94** | 2.05 |
+| Blue lightbox, C1 Generic UV-IR | 4.87 | **1.56** | 2.46 |
+
+Mean ΔE00 on rendered sRGB, lower is closer. The viewer includes 90th
+percentiles. Four ISO 160 captures L1032936–39 and three ISO 640 repeats
+L1032948–50, 1,200 samples each with peak linear channel between 0.01
+and 0.99. The second set is a single scene. Scene, light and ISO change
+together. No claims about skin tones, tungsten or high ISO in general.
+
+### Model checks
+
+- Each frame uses one average of the Bayer greens, recorded white balance,
+  measured black level, aligned sensor crop and one global gain estimated
+  from its camera JPEG. A separate pixel grid checks reconstruction with
+  the actual shooting curve (v2 outdoors and stock indoors). Gains were
+  1.00–1.02. Absolute channel differences had medians of 2–4 and 90th
+  percentiles of 11–21 on a 0–255 scale. The four views always use a
+  stock Leica baseline. Fine detail, NR and sharpening are outside the model.
+- The [Adobe Camera Matching](https://helpx.adobe.com/camera-raw/desktop/edit-and-enhance-images/tone-and-color/adjust-color-rendering-camera-camera.html)
+  target uses Camera Standard, the common forward matrix, linear ProPhoto
+  LookTable and a hue-preserving tone approximation using the DCP knots.
+  See the [SDK reference implementation](https://android.googlesource.com/platform/external/dng_sdk.git/+/master/source/dng_reference.cpp).
+- Both Capture One targets use the ICC A2B0 grid, assuming inverse neutral-axis
+  encoding of linear camera RGB, then the earlier approximation of Film
+  Standard on linear sRGB. Capture One treats [film curve and ICC choice
+  separately](https://support.captureone.com/hc/en-us/articles/360002424317-What-is-the-Curve-section-of-the-Base-Characteristics-tool).
+  The input encoding and curve application are assumptions. These can
+  only be calibrated against real exports.
+- Fit on a synthetic 13³ grid, independent of the photographed colors,
+  with weighted Lab residuals favoring moderate chroma. Enforce neutral
+  row sums, continuity at B=G, signed Q13 coefficients and 11-bit input
+  to the 2,048-entry 8-bit tone table. An unweighted sensitivity run
+  produced the same ordering within each row.
+
+### Switching and remaining tests
+
+The historical stage 13 picker sent Leica → Camera Standard → Generic →
+UV-IR → Leica in one emulated session. The simulated card and send routine
+were stubs. At 0x906C4 the ARM code supplied LUT 1, flag 1 and 31,760
+matching bytes each time. Only the sRGB Standard matrix pair (36 bytes
+at GAMMA+0x2CC) and curve (2,048 bytes at +0x3C10) were eligible to change.
+The last payload matched stock in full. No Blackfin code changes required
+for this transfer test. The old picker state overlaps the current manual
+lens selection at 0x1531FC. Do not reuse that address.
+
+A native menu should default to Leica, keep independent state, reject
+unverified table contents, apply only while idle and confirm a successful
+transfer before displaying a new choice. The historical loader checks
+size and 24 header bytes only. Verify the DSP response on both frame
+halves with a matrix-only change and a stock restore. This first model
+covers full-size sRGB and Standard Contrast and Saturation only. Other
+steps select different slots and would need separate calibration or an
+explicit fallback. For converter validation, compare matched, unedited
+sRGB exports of the same RAWs, fixed white balance, no auto adjustments,
+both ICC choices with Film Standard and Adobe Camera Standard.
+
+## First matched Lightroom export (L1032936, 2026-12-18)
+
+Run `work/venv/bin/python tools/m8_lrcheck.py` from the repository root
+with the local inputs used in the preceding study and the L1032936 pair
+under `LRExports/`. Open `build/lr-check/index.html`. This comparison
+supersedes the modeled Adobe target for this photograph only.
+
+The exported RAW matches the earlier RAW byte for byte. Lightroom Classic
+16.1 recorded Camera Standard, As Shot (5600 K, +11), zero exposure and
+basic tone adjustments, linear point curve, sharpening 40, luminance NR
+0 and color NR 25. The sRGB export is 3964 × 2642 with no user crop.
+Three phase-correlation checks agreed on the 3936 × 2624 camera frame
+starting at (14, 6). The physical camera JPEG used the earlier v2 curve.
+
+| Rendering | Mean ΔE00 | Median | P90 | Mean ΔL* |
+|---|---:|---:|---:|---:|
+| Camera JPEG, v2 | 3.60 | 3.72 | 4.77 | +3.52 |
+| Simulated Leica stock | 3.17 | 3.13 | 4.68 | +2.59 |
+| Prior Adobe tone | 3.59 | 3.45 | 4.91 | +2.75 |
+| Prior Adobe tone and matrices | 4.39 | 4.19 | 6.29 | +3.46 |
+| Leica with fitted gain | 2.26 | 2.03 | 3.70 | −0.08 |
+| Prior Adobe tone with fitted gain | 2.68 | 2.24 | 4.76 | −0.07 |
+| Fitted tone | 2.05 | 1.74 | 3.46 | −0.32 |
+| Fitted tone and matrices | 1.70 | 1.34 | 3.24 | −0.23 |
+
+Scores compare all 40,344 aligned 16 × 16 block averages in encoded sRGB
+against the export, including shadows and highlights. Positive ΔL* means
+brighter than Lightroom. As before, the simulation uses a common 1.02
+sensor scale estimated from the camera JPEG. Gain, tone and color fits
+hold out one quadrant at a time, sampling 1,100 blocks from the other
+three. The fitted curve uses 14 monotone knots, the color model uses
+two neutral-preserving Q13 matrices continuous at B=G. Viewer previews
+use a single fit across the scene. Scores use held-out quadrants.
+
+The fitted stock-curve input adjustment was −0.16 to −0.18 EV. This is a
+rendering adjustment, not a proposed change to metering. Color improved
+the fitted curve in all four quadrants. The full-scene tone-only fit
+flattened the lowest input codes, so check deep shadows in particular
+before adopting any curve. A single outdoor scene cannot establish
+performance on skin, indoor light, highlights or other exposures. Freeze
+a candidate before testing separate RAW/export pairs. No firmware change.

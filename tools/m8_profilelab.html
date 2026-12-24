@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M8 • Profile study</title>
+<style>
+*{box-sizing:border-box}body{background:#161719;color:#f6f4ee;font:15px/1.55 system-ui;margin:3vh auto;padding:0 3vw 6vh;max-width:1510px}
+h1{font-size:clamp(25px,3vw,42px);font-weight:550;letter-spacing:-.04em;margin:4px 0}h2{font-size:20px;margin-bottom:6px}
+small,aside,p{color:#b9babc}small{letter-spacing:.12em}p{max-width:90ch;margin:5px 0 16px}
+nav,header,article{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:10px 0}
+button,select{border:1px solid #505252;border-radius:6px;padding:8px 12px;background:#242629;color:#eee;font:inherit;cursor:pointer}
+button[aria-pressed=true]{color:#141414;background:#f3efe6}
+main{display:grid;grid-template-columns:1fr 1fr;gap:14px}figure{margin:0;min-width:0}canvas{width:100%;display:block}figcaption{padding:4px 0}
+#comparison{position:relative;max-width:984px;margin:auto}
+#comparison canvas+canvas{position:absolute;top:0}
+input{width:100%;accent-color:#f69f73;cursor:ew-resize}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{border-bottom:1px solid #424447;text-align:right;padding:8px 15px}th:first-child,td:first-child{text-align:left}
+b{color:#ffb88d}section{overflow:auto} [hidden]{display:none}
+@media(max-width:660px){main{grid-template-columns:1fr}th,td{padding:5px}}
+</style>
+<small>LEICA M8 &nbsp; / &nbsp; DESKTOP RESEARCH &nbsp; / &nbsp; sRGB</small>
+<h1>Four profiles, one exposure</h1>
+<p>These are simulations from the same sensor values. Each uses two color matrices and a tone curve. No desktop converter exports were used.</p>
+<nav id="shots" aria-label="Capture"></nav>
+<header><button id="grid" aria-pressed="true">Four views</button><button id="wipe" aria-pressed="false">Compare two</button><aside id="status"></aside></header>
+<main></main>
+<div id="split" hidden>
+<article><label>Left <select id="left"></select></label><label>Right <select id="right"></select></label></article>
+<div id="comparison"><canvas></canvas><canvas></canvas><input type="range" value="50" aria-label="Split position"></div>
+</div>
+<h2 id="heading"></h2>
+<p>Mean ΔE00 to each modeled target, with the 90th percentile in parentheses. Lower is closer. Compare within a row. The curve-only column retains Leica color.</p>
+<section><table><thead><tr><th>Target</th><th>Leica</th><th>Curve only</th><th>Curve + color</th></tr></thead><tbody></tbody></table></section>
+<h2>Reading the results</h2>
+<p id="check"></p>
+<p>Daylight covers four ISO 160 frames. The three ISO 640 frames show the same lightbox. Each frame contributes 1,200 samples excluding the darkest and clipped values. Capture One uses the same estimated Film Standard tone in both views. The UV-IR option changes color calibration. It cannot replace a physical filter.</p>
+<p>Use Compare two to isolate the effect of the color matrices. This preview omits sharpening, spatial noise reduction and JPEG compression. The reference for Leica here is a stock-curve simulation, including for shots originally taken with the experimental curve.</p>
+<script src="results.js"></script>
+<script>
+const $=s=>document.querySelector(s), names=['Leica Standard','Adobe Camera Standard','C1 Generic','C1 Generic UV-IR','Adobe curve only','C1 curve only'];
+let active,images;
+const size=c=>{c.width=984;c.height=656;return c.getContext('2d')};
+const views=names.slice(0,4).map(name=>{
+ const f=document.createElement('figure');f.innerHTML='<figcaption>'+name+'</figcaption><canvas></canvas>';
+ $('main').append(f);return size(f.lastChild)
+});
+const layers=[...document.querySelectorAll('#comparison canvas')].map(size);
+for(const id of ['left','right']){
+ const select=$('#'+id); names.forEach((n,i)=>select.add(new Option(n,i)));select.onchange=compare
+}
+$('#right').value=3;
+function compare(){
+ if(!images)return;
+ layers[0].putImageData(images[$('#right').value],0,0);
+ layers[1].putImageData(images[$('#left').value],0,0);
+ layers[1].canvas.style.clipPath='inset(0 '+(100-$('input').value)+'% 0 0)'
+}
+$('input').oninput=compare;
+function mode(wipe){
+ $('main').hidden=wipe;$('#split').hidden=!wipe;
+ $('#wipe').setAttribute('aria-pressed',wipe);$('#grid').setAttribute('aria-pressed',!wipe);compare()
+}
+$('#grid').onclick=()=>mode(false);$('#wipe').onclick=()=>mode(true);
+function draw(n,arrays){
+ if(n!==active)return;
+ images=arrays.map(data=>{
+ const img=new ImageData(984,656),s=atob(data);
+ for(let i=0,j=0;i<s.length;j+=4){
+  img.data[j]=s.charCodeAt(i++);img.data[j+1]=s.charCodeAt(i++);img.data[j+2]=s.charCodeAt(i++);img.data[j+3]=255
+ }
+ return img
+ });
+ views.forEach((ctx,i)=>ctx.putImageData(images[i],0,0));compare();
+ const group=n<2948?'Daylight':'Lightbox',error=results.frames.find(f=>f[0]===n)[1];
+ $('#status').textContent='L103'+n+' · '+group+' · ISO '+(n<2948?160:640);
+ $('#heading').textContent=group+' group · model error';
+ $('tbody').innerHTML=results.metrics[group].map((row,i)=>{
+ const best=Math.min(...row.map(d=>d[0]));
+ return '<tr><td>'+names[i+1]+'</td>'+row.map(([m,p])=>{
+ const text=m.toFixed(2)+' ('+p.toFixed(2)+')';
+ return '<td>'+(m===best?'<b>'+text+'</b>':text)+'</td>'
+ }).join('')+'</tr>'
+ }).join('');
+ $('#check').textContent='L103'+n+' · With the original shooting curve, the simulated camera differed from the actual JPEG by a median of '+error[0]+' levels per channel, and '+error[1]+' at the 90th percentile (0–255). This is a separate check on the camera simulation.'
+}
+for(const [n] of results.frames){
+ const b=document.createElement('button');b.textContent=n;$('#shots').append(b);
+ b.onclick=()=>{
+ active=n;$('#status').textContent='Loading…';
+ for(const other of $('#shots').children)other.setAttribute('aria-pressed',other===b);
+ const script=document.createElement('script');script.src=n+'.js';script.onload=()=>script.remove();
+ script.onerror=()=>$('#status').textContent='Unable to load '+script.src;document.body.append(script);
+ }
+}
+$('#shots button').click()
+</script></html>

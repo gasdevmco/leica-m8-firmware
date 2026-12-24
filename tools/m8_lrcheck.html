@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M8 • Camera Standard export</title>
+<style>
+*{box-sizing:border-box}body{background:#161719;color:#f6f4ee;font:15px/1.55 system-ui;margin:3vh auto;padding:0 3vw 6vh;max-width:1510px}
+h1{font-size:clamp(25px,3vw,42px);font-weight:550;letter-spacing:-.04em;margin:4px 0}h2{font-size:20px;margin-bottom:6px}
+small,aside,p{color:#b9babc}small{letter-spacing:.12em}p{max-width:90ch;margin:5px 0 16px}
+nav,header,article{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:10px 0}
+button,select{border:1px solid #505252;border-radius:6px;padding:8px 12px;background:#242629;color:#eee;font:inherit;cursor:pointer}
+button[aria-pressed=true]{color:#141414;background:#f3efe6}
+main{display:grid;grid-template-columns:1fr 1fr;gap:14px}figure{margin:0;min-width:0}canvas{width:100%;display:block}figcaption{padding:4px 0}
+#comparison{position:relative;max-width:984px;margin:auto}
+#comparison canvas+canvas{position:absolute;top:0}
+input{width:100%;accent-color:#f69f73;cursor:ew-resize}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{border-bottom:1px solid #424447;text-align:right;padding:8px 15px}th:first-child,td:first-child{text-align:left}
+b{color:#ffb88d}section{overflow:auto} [hidden]{display:none}
+@media(max-width:660px){main{grid-template-columns:1fr}th,td{padding:5px}}
+</style>
+<style>
+body{max-width:1120px}#comparison{--pos:50%}#comparison:after{content:"";position:absolute;top:0;bottom:0;left:var(--pos);border-left:1px solid white;pointer-events:none}
+#comparison canvas{touch-action:none;cursor:ew-resize}article{justify-content:space-between}tr.active{color:#ffb88d;background:#232323}
+table{width:100%}td:first-child{cursor:pointer;text-decoration:underline;text-underline-offset:4px}
+</style>
+<small>LEICA M8 &nbsp; / &nbsp; L1032936 &nbsp; / &nbsp; ISO 160 &nbsp; · &nbsp; 1/60 s</small>
+<h1>How close can the M8 get?</h1>
+<p>Drag across the image to compare the Lightroom Camera Standard export with a simulation. Both use the same capture and As Shot white balance.</p>
+<article><label>Left <select id="left"></select></label><label>Right <select id="right"></select></label></article>
+<div id="comparison"><canvas width="984" height="656"></canvas><canvas width="984" height="656"></canvas></div>
+<input type="range" value="50" aria-label="Comparison split">
+<h2>Difference from Lightroom</h2>
+<p>Choose any row to see its preview on the right. Lower ΔE00 means a closer match. Positive ΔL* means brighter than the export.</p>
+<section><table><thead><tr><th>Rendering</th><th>Mean ΔE00</th><th>Median</th><th>90th percentile</th><th>Mean ΔL*</th></tr></thead><tbody></tbody></table></section>
+<h2>How to read this test</h2>
+<p>Only Lightroom and Camera JPEG · v2 are photographs rendered by the original software or camera. The camera used the earlier experimental tone curve. Leica stock is simulated. Adobe tone and Adobe tone + color refer to our previous profile approximations.</p>
+<p>The gain tests dim the input to each tone curve by about 0.18 EV. The fitted alternatives learn a new curve, with or without color changes. Their previews use the full scene. Scores for gain and fitted alternatives use four separate fits, predicting each quarter from the other three.</p>
+<p>40,344 aligned 16 × 16 pixel areas, including highlights and shadows. This tests color and tone on one photograph. It does not establish a match for other scenes or test sharpening.</p>
+<script src="data.js"></script>
+<script>
+const $=s=>document.querySelector(s), pictures={};
+for(const name of Object.keys(frames)){
+ for(const id of ['left','right'])$('#'+id).add(new Option(name,name));
+ if(name in scores){
+  let tr=$('tbody').insertRow();tr.insertCell().textContent=name;
+  for(let score of scores[name])tr.insertCell().textContent=score.toFixed(2);
+  tr.onclick=()=>{$('#right').value=name;draw()}
+ }
+}
+function image(name){
+ if(!pictures[name]){
+ const img=new ImageData(984,656),s=atob(frames[name]);
+ for(let i=0,j=0;i<s.length;j+=4){
+  img.data[j]=s.charCodeAt(i++);img.data[j+1]=s.charCodeAt(i++);img.data[j+2]=s.charCodeAt(i++);img.data[j+3]=255
+ }
+ pictures[name]=img
+ }
+ return pictures[name]
+}
+const [right,left]=document.querySelectorAll('canvas'),slider=$('input'),area=$('#comparison');
+function split(){
+ left.style.clipPath='inset(0 '+(100-slider.value)+'% 0 0)';
+ area.style.setProperty('--pos',slider.value+'%')
+}
+function draw(){
+ left.getContext('2d').putImageData(image($('#left').value),0,0);
+ right.getContext('2d').putImageData(image($('#right').value),0,0);
+ for(let row of $('tbody').rows)row.classList.toggle('active',row.cells[0].textContent===$('#right').value)
+}
+function drag(e){const r=area.getBoundingClientRect();slider.value=100*(e.clientX-r.left)/r.width;split()}
+area.onpointerdown=e=>{area.setPointerCapture(e.pointerId);drag(e)};
+area.onpointermove=e=>{if(area.hasPointerCapture(e.pointerId))drag(e)};
+$('#right').value='Fitted tone + color';$('#right').onchange=$('#left').onchange=draw;
+slider.oninput=split;draw();split()
+</script></html>

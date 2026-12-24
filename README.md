@@ -47,6 +47,7 @@ and refuses anything else.
 - [Flash it](#flash-it)
 - [Safety and recovery](#safety-and-recovery)
 - [Known limitations](#known-limitations)
+- [Research and Development](#research-and-development)
 - [Work in progress: picture profiles](#work-in-progress-picture-profiles)
 - [Work in progress: RAW-only shooting](#work-in-progress-raw-only-shooting)
 - [How it works](#how-it-works)
@@ -375,6 +376,22 @@ camera to Leica for service, reflash stock.
 - **The NR menu build (`afc504f7…`), `--info --dial-ev` (`b84e42a3…`, v0.12.0) and `--info --dial-ev --lens`
   (`da3377a6…`) have been flashed as those exact files.** The others are made of the same camera-tested
   pieces (see [Builds](#builds)).
+
+## Research and Development
+
+These studies are separate from the released patcher. They do not change
+the firmware you build with `m8patch.py`.
+
+- [2.014 and 2.024 compared](docs/FINDINGS.md#2024-follow-up-with-blackfin-disassembly-2026-12-22).
+  Both Blackfin cores changed. The main processor’s file-saving and card
+  routines match byte for byte. The cause of the reported save failure remains open.
+- [ISO 100 feasibility](docs/ISO100.md). The emulator can request ISO 100
+  from the meter. Analog gain is a separate control. The camera’s actual
+  gain range and highlight headroom still need hardware measurements.
+- [JPEG colour profiles](docs/RAW_PROFILES.md#four-profile-desktop-study-2026-12-18).
+  Desktop simulations compare Leica Standard with Adobe Camera Standard
+  and two Capture One profiles. The [first Lightroom comparison](docs/RAW_PROFILES.md#first-matched-lightroom-export-l1032936-2026-12-18)
+  tests one photograph. Validation on additional scenes is pending.
 
 ## Work in progress: picture profiles
 
