@@ -224,10 +224,10 @@ within 0.3%. These are measurements from one scene. See the
     anything else, so a damaged or altered file can't get through.
   - **Coming from 2.024:** owners report downgrading 2.024 → 2.014 with this file (the updater
     accepts older versions; see [FINDINGS](docs/FINDINGS.md#updater-behaviour-pxa)). The author's
-    camera was already on 2.014, so the downgrade itself hasn't been tested here. What you give up:
-    2.024 adds lens names for newer lenses and a newer build of the image-processor program; the
-    JPG tone curves and everything these patches use are the same
-    ([details](docs/FINDINGS.md#what-2024-changed-static-2026-10-27)).
+    camera was already on 2.014, so the downgrade itself hasn't been tested here.
+    2.024 changes lens recognition and replaces the Blackfin image processor firmware.
+    The JPEG tone curves are identical. The NR patch depends on 2.014-specific code
+    locations. See the [firmware comparison](docs/FINDINGS.md#2024-follow-up-with-blackfin-disassembly-2026-12-22).
 - Python 3 (any recent version; the one built into macOS works). Nothing else to install.
 
 ## Build your firmware file

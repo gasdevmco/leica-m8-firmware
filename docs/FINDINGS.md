@@ -76,7 +76,7 @@ are marked **[tested]**.
 2.014 came from TousLesDrivers (a mirror). It was checked against 2.024: same container
 layout and rules, byte-identical FPGA, M16C, FSL, fonts, frame-line images and
 translations. Of the 859 KB PXA image only 531 bytes differ: build dates, version
-strings, new lens names in 2.024, and one ~400-byte code change at 0xAE8BC.
+strings, lens identification and aperture records, and one ~400-byte code change at 0xAE8BC.
 Re-checked 2026-10-27, lump by lump: BF replaced (134,522 → 128,348 bytes); LUTS: GAMMA, GAIN,
 LEICA, BLEMISH, WREF identical, OBJ (lens table) 2 bytes, VERSION string; everything else
 identical. So the JPG tone curves are the same in both versions.
@@ -1511,9 +1511,13 @@ works as before (UP / DOWN switch pages).
 
 ## Known 2.024 issue
 
-Some bodies stop saving images after 2.024 (LED blinks, nothing written). Fixed for some
-owners by downgrading to 2.014. 2.024 replaced the Blackfin code (build Jan 2008 → May 2010),
-the most likely suspect (unconfirmed). Plan: stay on 2.014.
+An [owner report](https://bbs.kakaku.com/bbs/00500711066/SortID%3D19071600/)
+describes a flashing red lamp after exposure and no file on the card with
+2.024, normal operation with 2.005, recurrence on reinstalling 2.024 and
+subsequent use of 2.014. The owner reports Leica recommended main-board
+replacement. No prevalence estimate or confirmed cause. The DSP participates
+in review and image transfer before the write completes, so a stall there
+could look like a card failure. Keep 2.014 as the project base.
 
 ### What 2.024 changed (static, 2026-10-27)
 
@@ -1529,10 +1533,48 @@ the most likely suspect (unconfirmed). Plan: stay on 2.014.
   data 0xFF400000, L2 from 0xFEB17400. Strings: `V0.13.04` (both), `V2.60R(380)` Jan 16 2008 →
   `V2.60R(383)` May 6 2010.
 - **BF differences:** both cores rebuilt. Code 2.014 → 2.024: core A L2 36,068 → 33,406 bytes (now
-  three blocks), core B L2 31,626 → 28,234 (two blocks); L1 code ~32 KB each, unchanged in size.
+  three blocks), core B L2 31,626 → 28,234 (two blocks); L1 code shrank by 6 bytes on A and 12 on B.
   Functions (counted by LINK = 0xE800): 327 → 330; 5 byte-identical, 128 with the same length:
-  mostly the same code recompiled and relocated, plus changes not identified. Pinning those down
-  needs a Blackfin disassembler (GNU binutils `bfin-elf-objdump`; Capstone and Ghidra have none).
+  instruction scheduling and relocation make raw function counts a poor measure of behavior.
+
+### 2.024 follow-up with Blackfin disassembly (2026-12-22)
+
+Re-split both checked stock files. Of 29 named leaf payloads, only PXA, BF,
+LUTS/OBJ and LUTS/VERSION differ. Verified every loaded BF block against
+the inputs to GNU bfin-elf-objdump. Static analysis only.
+
+**SD card and file saving.** Compare the extracted PXA images at load
+address 0x20000, since the container offsets differ. The entire range
+0x20500 through 0xAE8AF is byte-identical, including the save routine
+at 0x3CA58, the image-transfer request at 0x90C40 and the emFile
+routines around 0xA6428. Of 531 changed bytes, 284 are in the console
+input region 0xAE8B0–0xAEA4B. We found no change to PXA card handling.
+This comparison cannot rule out a timing problem, a hardware fault
+or a failure upstream of the filesystem.
+
+- [Leica’s release note](https://leica-camera.com/sites/default/files/Improvements%20Firmware%20Updates%202_024%201_202%201_008_en.pdf)
+  lists four Summarit-M f/2.4 lenses. PXA 0xD7D90 (72-byte records) adds
+  codes 17–20 for 35, 50, 75 and 90 mm and code 54 for Summilux-M 28/1.4
+  ASPH 11668. The 50/2 11141 moves from 53 to 41 with an ASPH label.
+  Associated 46-byte lens records at 0xD9178 also change. The four new
+  Summarits have 0x287 and 0x800 at +42/+44, consistent with f/2.4–16.
+- The only OBJ edits move index 19 from mount byte 215 to 167 (file
+  offsets 0x113 and 0xE3). No new correction coefficients. The five
+  newly filled codes still map to zero for all frame-line variants. In
+  2.024 core A, 0xFEB149D2–E2 selects zero for the shading field on a
+  zero lookup, and 0xFEB14B0A–1C then skips setting bit 7.
+- The new DSP has a distinctive interrupt-entry sequence at 0xFFA00E18,
+  0xFFA00F50, 0xFEB175C0 and 0xFEB189F0. An always-taken branch skips a
+  load from CHIPID (0xFFC00014). This matches [Analog Devices BF561
+  anomaly 05000315, p. 46](https://www.analog.com/media/en/dsp-documentation/integrated-circuit-anomalies/ADSP-BF561_anomaly.pdf#page=46).
+  The same sequence is absent in 2.014. This is evidence of a hardware
+  workaround, not proof of any camera failure or of the installed chip revision.
+- Preserved across builds are ten frame slots, stride 0x1415280 and
+  descriptor stride 176 (A 0xFEB1682E → 0xFEB15EBE), the 88-byte fetch
+  at frame offset 0x1410F60 (0xFEB16A64 → 0xFEB160CE), and the JPEG
+  mode 5 selection (2.024 A 0xFEB1603E). Bit 9 still gates spatial NR
+  (A 0xFEB15414 → 0xFEB14B42, B 0xFEB1D2A8 → 0xFEB1C81A). These checks
+  do not establish identical image processing or timing.
 
 ## Blackfin code (BF lump, 2.014) — research started 2026-12-04
 
