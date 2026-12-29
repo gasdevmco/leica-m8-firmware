@@ -5,7 +5,7 @@ v0.11.0 (`.BIA` PLAY fix, issue #8) and v0.12.0 (body serial in the DNG) release
 `--info --dial-ev` (`b84e42a3…`) flashed and camera-tested that day. v0.13.0 (`--lens`, manual lens for
 uncoded lenses) released 2026-12-13; `--info --dial-ev --lens` (`bf802d12…`) camera-tested. v0.14.0 (`--lens` also
 gets the D-pad: UP/DOWN open the dial pages) released 2026-12-13; `--info --dial-ev --lens` = `da3377a6…`
-camera-tested. v0.15.0 adds the optional JPEG NR menu to that exact combination (camera-tested 2026-12-18).**
+camera-tested. The v0.15.0 JPEG NR menu is on hold pending further testing (2026-12-29).**
 
 Personal reverse-engineering project on the author's own Leica M8 (running patched 2.014).
 Goal 1: make the service-mode "JPG fine+RAW" (14-bit) setting persist — DONE, patched 2.014 flashed and
@@ -38,9 +38,10 @@ they stay buildable for history (`ALL_BUILDS`, 18 earlier combinations). **RAW-o
 (`dng --play`, `352964b7…`) = work in progress**: flashed 2026-11-06, PLAY drew lines / a purple image,
 rolled back (owner: our original approach works; FINDINGS "`dng --play` test build"). **Owner's decision 2026-11-02:
 a build may ship when every piece is camera-tested**, pieces byte-identical to those builds and regions disjoint (`tools/m8_combotest.py`).
-A new or changed piece needs its own camera test. **Author's camera uses `--info --dial-ev --lens --nr-menu`
-(`afc504f7…`, v0.15.0). Omit `--nr-menu` to reproduce v0.14.0 (`da3377a6…`).**
-The seventh build adds PXA menu and shot hooks and changes both Blackfin cores.
+A new or changed piece needs its own camera test. **Use `--info --dial-ev --lens`
+(v0.14.0, `da3377a6…`) as the baseline. JPEG NR changes are on hold pending further testing.
+The patcher rejects `--nr-menu`. Keep both Blackfin cores stock.**
+The historical NR experiment changed PXA menu and shot hooks and both Blackfin cores.
 `tools/m8_nrmenu.py` pins input and output hashes. Run
 `work/venv/bin/python tools/m8_nrmenutest.py` for ARM menu emulation,
 90 packet checks and reassembly of both sources (no Blackfin emulation).

@@ -2072,7 +2072,7 @@ pairs at +0x1D0. The Standard v2 trial changes only a curve, leaving this word i
 
 ### Private Standard v2 spatial NR bypass (2026-12-18, ISO 160 camera test)
 
-Run `work/venv/bin/python tools/m8_nrofftest.py --build` with the exact Standard v2
+Verify offline with `work/venv/bin/python tools/m8_nrofftest.py` with the exact Standard v2
 file from [the curve trial](RAW_PROFILES.md#srgb-standard-v2-trial-2026-12-17).
 Output SHA-256 is `e0fac93100f70bd30355027e8e0a0016f2e579869cfafe669f628948bec9808b`.
 
@@ -2161,9 +2161,18 @@ Output `build/test-nr-menu/m8-2_014-standard-v2-nr-menu.upd` differs by
   This trial also modifies the main processor. Recovery by SD requires a
   working updater and cannot be assumed.
 
+### JPEG NR on hold pending further testing (2026-12-29)
+
+The owner reported unusual camera behavior and display bands during menu
+navigation on the sensor diagnostic trial. That trial shared the v0.15.0
+Blackfin code and added a new INFO page. The cause remains unresolved.
+Use the v0.14.0 INFO + dial + lens baseline (`da3377a6…`) with stock Blackfin
+code. The patcher rejects `--nr-menu`. Both NR test tools retain offline
+checks only. The following builds and measurements are historical.
+
 ### NR menu with Leica JPEG curves (2026-12-18)
 
-The current `tools/m8_nrmenutest.py --build` starts from stock 2.014 and
+The offline test `tools/m8_nrmenutest.py` starts from stock 2.014 and
 rebuilds the v0.14.0 INFO + dial + lens base. It no longer needs Standard
 v2 or a Capture One file. The earlier curve experiment remains available
 in `tools/m8_standardtest.py`.
@@ -2174,7 +2183,7 @@ The entire LUTS section matches stock. Only 1,786 bytes differ from the
 previous NR menu image, all in the sRGB Standard curve. The PXA menu and
 90 packet checks passed again. Blackfin verification remains static only.
 The following hardware test covers this exact image. The v0.15.0 public
-patcher reproduces it with `--info --dial-ev --lens --nr-menu` using the
+patcher originally produced it using the
 frozen ARM and Blackfin instructions in `tools/m8_nrmenu.py`. The developer
 test reassembles both sources and checks them against those bytes.
 

@@ -1,4 +1,4 @@
-"""Private Blackfin spatial NR-off trial. Verify in memory, or write with --build."""
+"""NR-off trial on hold pending further testing. Offline verification only."""
 import argparse
 from hashlib import sha256
 from pathlib import Path
@@ -8,7 +8,6 @@ from m8_dngpatch import find_lump
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / 'build/test-standard-v2/m8-2_014-info-dial-lens-standard-v2.upd'
-OUT = ROOT / 'build/test-nr-off/m8-2_014-standard-v2-nr-off.upd'
 BASE_SHA = '25f8501c80d449d7533404ed63f33b3fb0025d699d93443731e81311982b8491'
 TEST_SHA = 'e0fac93100f70bd30355027e8e0a0016f2e579869cfafe669f628948bec9808b'
 SITES = {'A': 0xFEB15414, 'B': 0xFEB1D2A8}
@@ -46,17 +45,9 @@ def candidate(base):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--build', action='store_true')
-    args = ap.parse_args()
-    result = candidate(BASE.read_bytes())
-    print('Static verification only. Untested on camera.', TEST_SHA)
-    if args.build:
-        OUT.parent.mkdir(parents=True, exist_ok=True)
-        if not OUT.exists():
-            with OUT.open('xb') as f:
-                f.write(result)
-        check(OUT.read_bytes() == result, 'output readback')
-        print(OUT)
+    ap.parse_args()
+    candidate(BASE.read_bytes())
+    print('Static verification only. NR builds on hold.', TEST_SHA)
 
 
 if __name__ == '__main__':

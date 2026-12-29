@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Check the exact NR menu build separately, then check the six original builds (the base dng --meta, with --info and/or --dial-ev [--lens] = 6 builds) against
+Check NR refusal and the six supported builds (the base dng --meta, with --info and/or --dial-ev [--lens] = 6 builds) against
 the rule
 "each piece tested on a camera" (README "Builds"; owner's decision 2026-11-02).
 
@@ -90,22 +90,26 @@ def main():
                   exact, 'flashed and camera-tested' in d.KNOWN_OUTPUTS.get(want, ''))
         waived = [p for p in pieces if p in d.WAIVED_PIECES]
         res.check(f'{name}: status names the waived colour change', bool(waived), 'not flashed' in status)
-    _, nr, status = m8patch.build(stock, 'info', 'lenspad', nr_menu=True)
-    res.check('NR menu exact camera image', hashlib.sha256(nr).hexdigest(),
-              'afc504f70ac6f19bda175762de352e51efc22445e676da6748564ef9d6880973')
-    res.check('NR menu status', status, m8patch.EXACT.format('2026-12-18'))
-    pos, size = d.find_lump(stock, b'LUTS')
-    res.check('NR menu stock LUTS', nr[pos:pos+size] == stock[pos:pos+size], True)
+        for lump in (b'BF', b'LUTS'):
+            pos, size = d.find_lump(stock, lump)
+            res.check(f'{name}: stock {lump.decode()}', out[pos:pos+size] == stock[pos:pos+size], True)
     for _, screen, dial in m8patch.TESTED:
-        if (screen, dial) == ('info', 'lenspad'):
-            continue
         try:
             m8patch.build(stock, screen, dial, nr_menu=True)
         except SystemExit as exc:
-            refused = '--nr-menu requires' in str(exc)
+            refused = m8patch.NR_HOLD in str(exc)
         else:
             refused = False
         res.check(f'NR menu refused for {screen}, {dial}', refused, True)
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        result = subprocess.run([sys.executable, os.path.join(ROOT, 'm8patch.py'),
+                                 os.path.join(ROOT, 'firmware/stock/m8-2_014.upd'),
+                                 '--info', '--dial-ev', '--lens', '--nr-menu', '--out-dir', tmp],
+                                capture_output=True, text=True)
+        res.check('NR CLI refused', result.returncode != 0 and m8patch.NR_HOLD in result.stderr, True)
+        res.check('NR CLI writes nothing', os.listdir(tmp), [])
     print(f'{res.ok} passed, {res.bad} failed')
     sys.exit(1 if res.bad else 0)
 

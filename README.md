@@ -1,8 +1,8 @@
 # leica-m8-firmware
 
-> **Current version [v0.15.0](https://github.com/gasdevmco/leica-m8-firmware/releases/tag/v0.15.0)**
-> The optional [JPEG noise reduction menu](#jpeg-noise-reduction) lets you switch spatial filtering
-> between shots. The author tested this build on an M8 at ISO 640 on 2026-12-18.
+> **[v0.15.1](https://github.com/gasdevmco/leica-m8-firmware/releases/tag/v0.15.1) · [JPEG noise reduction menu](#jpeg-noise-reduction) on hold pending further testing.**
+> Use `--info --dial-ev --lens` for the camera-tested v0.14.0 configuration.
+> Avoid older builds that include the experimental NR menu.
 > Open questions are listed under [Known limitations](#known-limitations).
 > Forks are welcome under the [license](#license). Never add Leica firmware files to a fork.
 
@@ -24,9 +24,6 @@ Optional add-ons:
 - **Manual lens choice for uncoded lenses** (`--lens`, with `--dial-ev`): a third dial page to pick
   the mounted lens from Leica's own list, so the camera treats it as coded (lens in the files, JPG
   corner correction). With it, UP/DOWN on the D-pad also open the dial pages.
-
-- **JPEG noise reduction** (`--nr-menu`, experimental) adds Off and On below Contrast.
-  Use it with `--info --dial-ev --lens`.
 
 > **Status: tested on the author's camera; the DNG writer also on a second M8.** Every part runs on
 > the author's M8 with firmware 2.014, and the DNG writer with and without `--dial-ev` was tested
@@ -193,23 +190,13 @@ Tested on the author's camera (`--info --dial-ev --lens`, 2026-12-13).
 
 ### JPEG noise reduction
 
-Open **MENU → Noise Reduction**, just below Contrast, and confirm your choice with SET.
-The change applies to the next JPEG. The choice is held in RAM and defaults to **Off**
-on a cold boot. The label is in English.
+**On hold pending further testing.** The patcher rejects `--nr-menu` without writing
+a file. All six available builds use Leica’s original JPEG noise reduction.
 
-<img src="docs/assets/nr-menu.png" width="420" alt="Emulated M8 menu showing Noise Reduction with Off and On choices">
-
-- **Off** skips Leica’s spatial noise filter. Expect more visible grain and larger JPEGs.
-- **On** enables the original filter. Sharpening remains a separate setting.
-
-The build keeps Leica’s stock tone curves, color tables and JPEG compression settings.
-The switch leaves hot-pixel correction and long-exposure dark-frame processing alone.
-
-At ISO 640 and 1/90 s, the three JPEGs measured 4.47, 2.37 and 4.48 MB in the planned
-Off → On → Off sequence. Pixel-to-pixel variation in one dark wall patch fell 69% in the
-middle JPEG, then returned to baseline. Variation in the corresponding RAW patch stayed
-within 0.3%. These are measurements from one scene. See the
-[measurements and method](docs/FINDINGS.md#iso-640-menu-trial-on-camera-2026-12-18).
+The owner reported unusual camera behavior and display bands while navigating
+menus on a later diagnostic build. The cause is unknown. The [earlier ISO 640
+test](docs/FINDINGS.md#iso-640-menu-trial-on-camera-2026-12-18) measured the
+filter’s effect on JPEGs. It did not establish long-term stability.
 
 ## Requirements
 
@@ -227,8 +214,7 @@ within 0.3%. These are measurements from one scene. See the
     accepts older versions; see [FINDINGS](docs/FINDINGS.md#updater-behaviour-pxa)). The author's
     camera was already on 2.014, so the downgrade itself hasn't been tested here.
     2.024 changes lens recognition and replaces the Blackfin image processor firmware.
-    The JPEG tone curves are identical. The NR patch depends on 2.014-specific code
-    locations. See the [firmware comparison](docs/FINDINGS.md#2024-follow-up-with-blackfin-disassembly-2026-12-22).
+    The JPEG tone curves are identical. See the [firmware comparison](docs/FINDINGS.md#2024-follow-up-with-blackfin-disassembly-2026-12-22).
 - Python 3 (any recent version; the one built into macOS works). Nothing else to install.
 
 ## Build your firmware file
@@ -239,18 +225,16 @@ Download or clone this repository, then run, with the path to your stock file:
 python3 m8patch.py ~/Downloads/m8-2_014.upd                      # the build
 python3 m8patch.py ~/Downloads/m8-2_014.upd --info --dial-ev     # with both add-ons
 python3 m8patch.py ~/Downloads/m8-2_014.upd --info --dial-ev --lens   # + manual lens choice
-python3 m8patch.py ~/Downloads/m8-2_014.upd --info --dial-ev --lens --nr-menu
 ```
 
-`--info` and `--dial-ev` can be used alone or together; `--lens` needs `--dial-ev`. The experimental
-`--nr-menu` requires all three options above so the output matches the camera-tested file.
+Use `--info` and `--dial-ev` alone or together. The `--lens` option requires `--dial-ev`.
 The script follows these checks.
 
 - only reads your stock file and never changes it;
 - refuses anything that isn't Leica's unmodified 2.014 file;
 - writes the result to `build/m8-2_014-patched.upd` (with add-ons: `…-patched-info.upd`,
   `…-patched-dial.upd`, `…-patched-info-dial.upd`, `…-patched-dial-lens.upd`,
-  `…-patched-info-dial-lens.upd`, `…-patched-info-dial-lens-nr-menu.upd`). It never overwrites an existing file;
+  `…-patched-info-dial-lens.upd`). It never overwrites an existing file.
   `--out-dir DIR` writes somewhere else;
 - writes it only if it is byte-identical to one of the builds below, and prints its SHA-256, whether
   that exact file was tested on a camera, and the next steps.
@@ -261,8 +245,7 @@ Each build is made of pieces: the RAW patch with the DNG writer (with the serial
 (always), Camera stats, the dial and the Lens page.
 **Every piece has been tested on a camera.** The pieces live in separate parts of the firmware and
 don't touch each other, so a build contains each piece's code byte for byte as it was tested;
-`tools/m8_combotest.py` checks the six original builds and separately verifies the exact NR menu
-image and its stock color tables.
+`tools/m8_combotest.py` checks all six builds and verifies that the NR option is disabled.
 Builds marked *exact* were also flashed as that exact file.
 
 | Build (2.014) | SHA-256 | On a camera |
@@ -273,14 +256,12 @@ Builds marked *exact* were also flashed as that exact file.
 | + `--info --dial-ev` | `b84e42a32c0e774918602e1caf1b466329129f0566726c7af16a0627702b51ed` | exact (2026-12-11) |
 | + `--dial-ev --lens` | `cbd50d1c17f32624600ab1f9601cf724aab37a0163483dff9bfd7ff339845274` | pieces |
 | + `--info --dial-ev --lens` | `da3377a6ef5fdac453e5a531407b664b9cb9e4bdec98a75f01eae96ba3e965f9` | exact (2026-12-13) |
-| + `--info --dial-ev --lens --nr-menu` | `afc504f70ac6f19bda175762de352e51efc22445e676da6748564ef9d6880973` | exact (2026-12-18) |
 
 *Pieces*: each piece was flashed and tested on a camera inside an earlier build: the DNG writer
 with white balance in `4359b04b…` (2026-11-05/06) and with the serial number in `b84e42a3…` (2026-12-11), Camera stats in `32e6854e…` (2026-10-23), the
 dial (EV + ISO) in `796ecbc6…` (2026-11-06), its Leica-red colour in `4cefacf1…` (2026-12-05) and the
 `.BIA` fix in `107ee469…` (2026-12-11), the dial with the Lens page and the D-pad in `da3377a6…`
-(2026-12-13), see [CHANGELOG](CHANGELOG.md). `afc504f7…` (with `--nr-menu`) is the build on the
-author's camera.
+(2026-12-13), see [CHANGELOG](CHANGELOG.md).
 If you flash one of these builds, please report how it went
 (add-ons, SHA-256) in an issue.
 
@@ -314,9 +295,8 @@ dial code (two changed branches in the key handler plus one entry of the screen'
 its 2-second close). `--lens` adds the Lens page to the dial code, sends the camera's four
 calls of its lens-resolve routine through a small wrapper, and points the key table's UP entry at
 the dial code (DOWN already reaches it).
-Only `--nr-menu` also changes both Blackfin DSP cores, the main menu and the per-shot
-JPEG settings packet. A fault could affect menu operation or image processing. Recovery
-by SD card depends on the camera still reaching its updater.
+All six builds preserve both Blackfin cores and Leica’s JPEG noise reduction.
+Recovery by SD card depends on the camera still reaching its updater.
 Unchanged components include the bootloader (RedBoot, not in the update file at all), the
 SD-card updater, the rest of the startup code and other update components (FPGA, body controller, fonts, lens table). The patch scripts check this
 automatically on every build (details: [docs/FINDINGS.md](docs/FINDINGS.md)). The new DNG code runs
@@ -373,7 +353,7 @@ camera to Leica for service, reflash stock.
 - **`--lens`:** EXIF FocalLength stays 0 for a picked lens (no stock code writing it was found; untested
   with coded lenses, which the author doesn't have). The list holds only the lenses in Leica's 2.014
   table, in table order.
-- **The NR menu build (`afc504f7…`), `--info --dial-ev` (`b84e42a3…`, v0.12.0) and `--info --dial-ev --lens`
+- **`--info --dial-ev` (`b84e42a3…`, v0.12.0) and `--info --dial-ev --lens`
   (`da3377a6…`) have been flashed as those exact files.** The others are made of the same camera-tested
   pieces (see [Builds](#builds)).
 
@@ -481,8 +461,7 @@ they relate to the camera's JPG curves, is in [`docs/RAW_PROFILES.md`](docs/RAW_
   and every earlier combination (`raw-menu`, `dng` without `--meta`, `--profiles`). It prints every
   changed instruction and checks that nothing outside the pieces' declared regions changed. Each
   piece's camera test is recorded in `TESTED_PIECES`.
-- `tools/m8_nrmenu.py` applies the optional menu and Blackfin changes to the verified
-  `da3377a6…` base and checks the final hash. The public patcher needs only Python.
+- `tools/m8_nrmenu.py` preserves the historical NR experiment for offline tests only.
 - Builds used to be numbered "stages". The diagnostic builds keep their numbers (`--stage N`): 1 =
   header canary, 2 = new code present but not hooked in, 3 = metadata dump, 5 = `.DNG` names, plus
   6, 7, 11, 12 (early INFO and tone-curve experiments). The old numbers of the regular builds (4, 8,
@@ -515,7 +494,7 @@ at the end and prints little before that, so a long silence is normal.
 | `m8_inforender.py` | INFO screens: rendered with the camera's drawing code (PNG) | ~2 s |
 | `m8_evtest.py` | `--dial-ev` builds (EV, wake, EV + ISO): key handling in every GUI state, page keys, ISO step, close timer, Leica's EV step, screens | ~50 s |
 | `m8_lenstest.py [--pad]` | `--lens` (`--pad`: with the D-pad, the offered version): the wrapper on Leica's real resolve routine (every lens byte), key handling, Lens page keys and steps, timer, screens | ~17 s |
-| `m8_combotest.py` | six base builds plus the exact NR release, stock LUTS and flag restrictions | ~7 s |
+| `m8_combotest.py` | six builds, stock Blackfin and LUTS, rejection of the NR option | ~7 s |
 | `m8_nrmenutest.py` | ARM menu emulation, 90 shot packets, assembly checks with ARM clang and GNU bfin-elf tools (no DSP emulation) | ~6 s |
 | `m8_metacheck.py` | camera files: DNG white balance and MakerNote vs the JPG (plain Python) | ~1 s |
 

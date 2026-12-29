@@ -1,4 +1,4 @@
-"""Camera-tested 2.014 native JPEG NR switch. Developer-only, with stock JPEG curves."""
+"""JPEG NR on hold pending further testing. Offline verification only."""
 import argparse
 from hashlib import sha256
 import subprocess
@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 STATE = 0x153210
 SRC = ROOT / 'tools/asm/m8_nrmenu.s'
 OUT = ROOT / 'build/test-nr-menu-stock'
-OUTPUT = OUT / 'm8-2_014-stock-curves-nr-menu.upd'
 MENU = ir.APP + 0x4a84
 
 def verify_bfin():
@@ -99,7 +98,7 @@ def shots(e, ref, on, packets):
             check(len(packets) == 1 and packets.pop()[6:] == expected, 'develop packet')
 
 
-def test(trial, base, build):
+def test(trial, base, previews):
     s = setup(trial)
     e = s.e
     ref = setup(base).e
@@ -124,7 +123,7 @@ def test(trial, base, build):
         if e.u32(x+0x20) & 0x2c or x == MENU+0xe4:
             continue
         e.call(e.u32(e.u32(x)+0x24), x)
-    if build:
+    if previews:
         OUT.mkdir(parents=True, exist_ok=True)
         s.png(OUT/'menu.png')
     focus = 0x17fe44
@@ -136,7 +135,7 @@ def test(trial, base, build):
         saved = e.read(e.settings, 0x400)
         e.call(0x56b2c, item, ord('s'))
         e.call(0x5c978, popup)
-        if build and confirm == 'm':
+        if previews and confirm == 'm':
             s.png(OUT/'popup.png')
         e.call(0x5c9ec, popup, ord(key))
         e.call(0x5c9ec, popup, ord(confirm))
@@ -158,7 +157,7 @@ def test(trial, base, build):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--build', action='store_true')
+    ap.add_argument('--previews', action='store_true', help='save menu screenshots only')
     args = ap.parse_args()
     stock = (ROOT / 'firmware/stock/m8-2_014.upd').read_bytes()
     _, base = d.build_file(stock, 'dng', 'info', 'lenspad', 'serial', True)
@@ -170,11 +169,5 @@ if __name__ == '__main__':
     pos, size = d.find_lump(stock, b'LUTS')
     check(trial[pos:pos+size] == stock[pos:pos+size], 'stock LUTS including all 15 curves')
     check(sha256(trial).hexdigest() == TRIAL_SHA, 'trial hash')
-    test(trial, base, args.build)
+    test(trial, base, args.previews)
     print('PXA menu and 90 packet checks passed. Blackfin static checks only.', TRIAL_SHA)
-    if args.build:
-        if not OUTPUT.exists():
-            with OUTPUT.open('xb') as f:
-                f.write(trial)
-        check(OUTPUT.read_bytes() == trial, 'firmware readback')
-        print(OUTPUT)
